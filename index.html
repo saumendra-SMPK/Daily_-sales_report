@@ -1,0 +1,3556 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Daily Sales & Cash Reconciliation Tracker</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- FontAwesome Icons -->
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+  <!-- Supabase JS SDK -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    /* Custom Scrollbar */
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #f1f5f9;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 4px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+
+    @keyframes blinkAlert {
+      0%, 100% {
+        opacity: 1;
+        transform: scale(1);
+        box-shadow: 0 0 0 0 rgba(99, 102, 241, 0.45);
+      }
+      50% {
+        opacity: 0.45;
+        transform: scale(0.995);
+        box-shadow: 0 0 12px 2px rgba(99, 102, 241, 0.25);
+      }
+    }
+
+    .blink-cash-taken {
+      animation: blinkAlert 1.2s infinite ease-in-out;
+    }
+
+    @media print {
+      body * { visibility: hidden; }
+      #print-section, #print-section * { visibility: visible; }
+      #print-section { position: absolute; left: 0; top: 0; width: 100%; color: #000; background: #fff; padding: 20px; }
+      #print-section table { width: 100%; border-collapse: collapse; }
+      #print-section th, #print-section td { border: 1px solid #ccc; padding: 8px; text-align: left; }
+    }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-800 min-h-screen font-sans antialiased pb-12 selection:bg-amber-400 selection:text-slate-900">
+
+  <!-- Toast Notification Banner (Replaces native alert/confirm) -->
+  <div id="toastBanner" class="fixed bottom-5 right-5 z-50 hidden max-w-sm bg-slate-900 text-white px-4 py-3 rounded-2xl shadow-xl border border-slate-700 flex items-center space-x-3 text-xs font-semibold transition-all">
+    <i id="toastIcon" class="fa-solid fa-circle-info text-amber-400 text-base"></i>
+    <span id="toastMessage">Notification</span>
+  </div>
+
+  <!-- Custom Confirmation Modal (Replaces native confirm) -->
+  <div id="confirmModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center hidden p-4">
+    <div class="bg-white border border-slate-200 rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl">
+      <div class="flex items-center space-x-3 text-amber-600">
+        <i class="fa-solid fa-triangle-exclamation text-xl"></i>
+        <h3 class="text-base font-bold text-slate-900">Confirm Action</h3>
+      </div>
+      <p id="confirmMessage" class="text-xs text-slate-600 leading-relaxed"></p>
+      <div class="flex justify-end space-x-2 pt-2 border-t border-slate-100">
+        <button id="confirmCancelBtn" class="bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs px-4 py-2 rounded-lg font-semibold transition">Cancel</button>
+        <button id="confirmOkBtn" class="bg-rose-600 hover:bg-rose-700 text-white text-xs px-4 py-2 rounded-lg font-bold transition shadow">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Light UI Header -->
+  <header class="bg-white/90 backdrop-blur-md border-b border-slate-200 sticky top-0 z-40 shadow-sm">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex flex-col md:flex-row justify-between items-center gap-4">
+      <div class="flex items-center space-x-3.5 w-full md:w-auto justify-between md:justify-start">
+        <div class="flex items-center space-x-3">
+          <div class="bg-gradient-to-tr from-amber-500 via-amber-400 to-yellow-400 p-2.5 rounded-2xl text-slate-950 font-black text-xl shadow-md ring-1 ring-amber-300">
+            <i class="fa-solid fa-champagne-glasses"></i>
+          </div>
+          <div>
+            <h1 class="text-base font-extrabold tracking-wide text-slate-900 flex items-center gap-2 flex-wrap">
+              <span>Daily POS & Sales Portal</span>
+              <span class="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300">Pro Audit</span>
+              <span id="cloudSyncBadge" class="text-[10px] font-bold tracking-wider px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 flex items-center gap-1">
+                <i class="fa-solid fa-cloud-arrow-up text-[10px]"></i>
+                <span>Cloud Sync: Connecting...</span>
+              </span>
+            </h1>
+            <p class="text-xs text-slate-500 font-medium">Liquor, Food, Seating & Counter Cash Reconciliation (INR ₹)</p>
+          </div>
+        </div>
+        <!-- Status Indicator Badge -->
+        <span id="editingBadge" class="hidden bg-amber-100 text-amber-800 border border-amber-300 text-xs px-3 py-1 rounded-full font-semibold animate-pulse shadow-sm">
+          <i class="fa-solid fa-pen-to-square mr-1 text-amber-600"></i> Editing Entry
+        </span>
+      </div>
+
+      <div class="flex items-center space-x-2.5 w-full md:w-auto justify-end flex-wrap gap-y-2">
+        <div class="relative">
+          <input type="date" id="trackerDate" class="bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-1.5 text-xs font-bold text-amber-700 focus:outline-none focus:ring-2 focus:ring-amber-500 shadow-sm">
+        </div>
+
+        <button onclick="syncWithCloud(true)" class="bg-sky-600 hover:bg-sky-700 text-white px-3 py-1.5 rounded-xl text-xs font-semibold transition flex items-center space-x-1.5 shadow-sm active:scale-95" title="Sync Now with Supabase Cloud">
+          <i class="fa-solid fa-rotate"></i>
+          <span>Sync Cloud</span>
+        </button>
+
+        <!-- Excel Import / Export & Backup Buttons -->
+        <div class="flex items-center space-x-1.5">
+          <button onclick="downloadImportTemplate()" class="bg-slate-700 hover:bg-slate-600 text-slate-200 px-3 py-1.5 rounded-xl text-xs font-semibold transition flex items-center space-x-1.5 shadow-sm active:scale-95" title="Download Excel Import CSV Template">
+            <i class="fa-solid fa-file-arrow-down text-amber-400"></i>
+            <span>Template</span>
+          </button>
+          <label class="bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 rounded-xl text-xs font-semibold transition flex items-center space-x-1.5 shadow-md cursor-pointer active:scale-95" title="Import Excel/CSV History">
+            <i class="fa-solid fa-file-excel"></i>
+            <span>Import Excel</span>
+            <input type="file" id="importExcelInput" accept=".csv, .xlsx, .xls" onchange="handleExcelImport(event)" class="hidden">
+          </label>
+        </div>
+
+        <!-- Auto-Backup & Restore Controls -->
+        <div class="flex items-center space-x-1.5 bg-slate-200 p-1 rounded-xl border border-slate-300">
+          <button onclick="exportJSONBackup()" class="bg-slate-700 hover:bg-slate-800 text-white px-2.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center space-x-1 shadow-sm" title="Download Full JSON Backup">
+            <i class="fa-solid fa-download text-amber-400"></i>
+            <span>Backup</span>
+          </button>
+          <label class="bg-slate-700 hover:bg-slate-800 text-white px-2.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center space-x-1 shadow-sm cursor-pointer" title="Restore Data from JSON Backup">
+            <i class="fa-solid fa-upload text-emerald-400"></i>
+            <span>Restore</span>
+            <input type="file" id="restoreJsonInput" accept=".json" onchange="restoreJSONBackup(event)" class="hidden">
+          </label>
+        </div>
+
+        <button onclick="resetForm()" class="bg-slate-200 hover:bg-slate-300 text-slate-700 border border-slate-300 px-3 py-1.5 rounded-xl text-xs font-semibold transition flex items-center space-x-1.5 shadow-sm active:scale-95">
+          <i class="fa-solid fa-rotate-left text-slate-500"></i>
+          <span>Reset</span>
+        </button>
+
+        <!-- Prominent Excel Export Action Buttons -->
+        <div class="flex items-center space-x-1.5 bg-slate-50 p-1 rounded-xl border border-slate-200 flex-wrap gap-y-1">
+          <button onclick="exportToCSV('daily')" class="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center space-x-1.5 shadow-sm active:scale-95" title="Export Granular Daily Report">
+            <i class="fa-solid fa-calendar-day"></i>
+            <span>Daily Excel</span>
+          </button>
+          <button onclick="exportToCSV('monthly')" class="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center space-x-1.5 shadow-sm active:scale-95" title="Export Grouped Monthly Report">
+            <i class="fa-solid fa-calendar-days"></i>
+            <span>Monthly Excel</span>
+          </button>
+          <button onclick="exportToCSV('annual')" class="bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center space-x-1.5 shadow-sm active:scale-95" title="Export Annual (Year-Wise) & Owner Cash Taken Report">
+            <i class="fa-solid fa-calendar-check"></i>
+            <span>Annum Excel</span>
+          </button>
+          <button onclick="exportToCSV('credit')" class="bg-amber-600 hover:bg-amber-700 text-white px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center space-x-1.5 shadow-sm active:scale-95" title="Export Daily & Monthly Cash Credit / Collection Report">
+            <i class="fa-solid fa-hand-holding-dollar"></i>
+            <span>Credit Excel</span>
+          </button>
+          <button onclick="exportToCSV('expenses')" class="bg-rose-600 hover:bg-rose-700 text-white px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center space-x-1.5 shadow-sm active:scale-95" title="Export Category-Wise Monthly Expenses Report">
+            <i class="fa-solid fa-receipt"></i>
+            <span>Expense Excel</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+    <!-- Glowing KPI Summary Cards Header -->
+    <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-3">
+      <div class="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-sm hover:border-slate-300 transition-all">
+        <p class="text-[11px] text-slate-500 font-semibold tracking-wide uppercase">Total Gross Sales</p>
+        <p id="cardTotalGross" class="text-xl font-black text-slate-900 mt-1 tracking-tight">₹0</p>
+        <span class="text-[10px] text-slate-400 block truncate font-medium">Liquor + Food + Extras</span>
+      </div>
+
+      <div class="bg-white p-3.5 rounded-2xl border border-emerald-200 shadow-sm hover:border-emerald-300 transition-all">
+        <p class="text-[11px] text-emerald-700 font-semibold tracking-wide uppercase">Actual Sales (Net)</p>
+        <p id="cardActualSales" class="text-xl font-black text-emerald-600 mt-1 tracking-tight">₹0</p>
+        <span class="text-[10px] text-slate-400 block truncate font-medium">Gross - Discounts</span>
+      </div>
+
+      <div class="bg-white p-3.5 rounded-2xl border border-blue-200 shadow-sm hover:border-blue-300 transition-all">
+        <p class="text-[11px] text-blue-700 font-semibold tracking-wide uppercase">Total Online (4 UPIs)</p>
+        <p id="cardTotalUPI" class="text-xl font-black text-blue-600 mt-1 tracking-tight">₹0</p>
+        <span class="text-[10px] text-slate-400 block truncate font-medium">UPI 1+2+3 + Swipe</span>
+      </div>
+
+      <div class="bg-white p-3.5 rounded-2xl border border-amber-200 shadow-sm hover:border-amber-300 transition-all">
+        <p class="text-[11px] text-amber-700 font-semibold tracking-wide uppercase">Net Cash in Counter</p>
+        <p id="cardCashSales" class="text-xl font-black text-amber-600 mt-1 tracking-tight">₹0</p>
+        <span class="text-[10px] text-slate-400 block truncate font-medium">Sales - UPI - Credit + Coll.</span>
+      </div>
+
+      <div class="bg-white p-3.5 rounded-2xl border border-cyan-200 shadow-sm hover:border-cyan-300 transition-all">
+        <p class="text-[11px] text-cyan-700 font-semibold tracking-wide uppercase">Expected Drawer Cash</p>
+        <p id="cardDrawerBalance" class="text-xl font-black text-cyan-600 mt-1 tracking-tight">₹0</p>
+        <span class="text-[10px] text-slate-400 block truncate font-medium">Opening + Net Cash - Exp - Taken</span>
+      </div>
+
+      <div class="bg-white p-3.5 rounded-2xl border border-purple-200 shadow-sm hover:border-purple-300 transition-all">
+        <p class="text-[11px] text-purple-700 font-semibold tracking-wide uppercase">Physical Stock</p>
+        <p id="cardPhysicalStock" class="text-xl font-black text-purple-600 mt-1 tracking-tight">₹0</p>
+        <span class="text-[10px] text-slate-400 block truncate font-medium">Denom - Cash Taken</span>
+      </div>
+
+      <div class="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-sm hover:border-slate-300 transition-all">
+        <p class="text-[11px] text-slate-600 font-semibold tracking-wide uppercase">Surplus / Deficit</p>
+        <p id="cardSurplusDeficit" class="text-xl font-black text-slate-800 mt-1 tracking-tight">₹0</p>
+        <span class="text-[10px] text-slate-400 block truncate font-medium">Closing - Expected</span>
+      </div>
+    </div>
+
+    <!-- Hidden Edit ID Container -->
+    <input type="hidden" id="editingRecordId" value="">
+
+    <!-- CASH DENOMINATION COUNTER -->
+    <div class="bg-white p-5 rounded-3xl border border-slate-200 shadow-md space-y-4">
+      <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center border-b border-slate-100 pb-3.5 gap-2">
+        <div class="flex items-center space-x-3">
+          <div class="bg-emerald-50 text-emerald-600 border border-emerald-200 p-2.5 rounded-2xl">
+            <i class="fa-solid fa-money-bill-wave text-lg"></i>
+          </div>
+          <div>
+            <h2 class="text-xs font-black text-emerald-700 uppercase tracking-widest">Cash Denomination Calculator (INR ₹)</h2>
+            <p class="text-xs text-slate-500">Count physical coins and notes in cash drawer</p>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center space-x-2 w-full sm:w-auto justify-end gap-y-1">
+          <span class="text-xs font-semibold text-slate-700 bg-slate-100 px-3 py-1.5 rounded-xl border border-slate-200">Total Denom: <span id="totalDenomDisplay" class="text-emerald-600 text-sm font-extrabold ml-1">₹0</span></span>
+          <span class="text-xs font-semibold text-slate-700 bg-slate-100 px-3 py-1.5 rounded-xl border border-slate-200">₹100/200/500 Sum: <span id="highNotesDenomDisplay" class="text-amber-600 text-sm font-extrabold ml-1">₹0</span></span>
+          <span class="text-xs font-semibold text-slate-700 bg-slate-100 px-3 py-1.5 rounded-xl border border-slate-200">Physical Stock: <span id="physicalStockDisplay" class="text-purple-600 text-sm font-extrabold ml-1">₹0</span></span>
+          <button onclick="clearDenominations()" class="bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 px-3 py-1.5 rounded-xl text-xs font-bold transition active:scale-95" title="Clear Denominations">
+            <i class="fa-solid fa-eraser"></i>
+          </button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-6 text-xs">
+
+        <!-- COINS SECTION -->
+        <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200 space-y-3">
+          <div class="flex justify-between items-center border-b border-slate-200 pb-2">
+            <span class="font-bold text-amber-700 uppercase tracking-wider flex items-center space-x-2">
+              <i class="fa-solid fa-coins text-amber-600"></i>
+              <span>Indian Coins (₹1, ₹2, ₹5, ₹10, ₹20)</span>
+            </span>
+            <span id="coinsSubtotal" class="font-extrabold text-amber-700 text-sm">₹0</span>
+          </div>
+
+          <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            <div>
+              <label class="block text-slate-600 font-semibold mb-1">₹1 Coin Count</label>
+              <div class="flex items-center space-x-1">
+                <input type="number" min="0" id="coin1" class="denom-input w-full bg-white border border-slate-300 rounded-xl p-2 text-slate-900 font-semibold focus:ring-2 focus:ring-emerald-500 focus:outline-none transition" placeholder="0">
+                <span id="sub1" class="w-16 text-right font-bold text-slate-600 truncate">₹0</span>
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-slate-600 font-semibold mb-1">₹2 Coin Count</label>
+              <div class="flex items-center space-x-1">
+                <input type="number" min="0" id="coin2" class="denom-input w-full bg-white border border-slate-300 rounded-xl p-2 text-slate-900 font-semibold focus:ring-2 focus:ring-emerald-500 focus:outline-none transition" placeholder="0">
+                <span id="sub2" class="w-16 text-right font-bold text-slate-600 truncate">₹0</span>
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-slate-600 font-semibold mb-1">₹5 Coin Count</label>
+              <div class="flex items-center space-x-1">
+                <input type="number" min="0" id="coin5" class="denom-input w-full bg-white border border-slate-300 rounded-xl p-2 text-slate-900 font-semibold focus:ring-2 focus:ring-emerald-500 focus:outline-none transition" placeholder="0">
+                <span id="sub5" class="w-16 text-right font-bold text-slate-600 truncate">₹0</span>
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-slate-600 font-semibold mb-1">₹10 Coin Count</label>
+              <div class="flex items-center space-x-1">
+                <input type="number" min="0" id="coin10" class="denom-input w-full bg-white border border-slate-300 rounded-xl p-2 text-slate-900 font-semibold focus:ring-2 focus:ring-emerald-500 focus:outline-none transition" placeholder="0">
+                <span id="sub10" class="w-16 text-right font-bold text-slate-600 truncate">₹0</span>
+              </div>
+            </div>
+
+            <div class="col-span-2 sm:col-span-1">
+              <label class="block text-amber-800 font-bold mb-1">₹20 Coin Count</label>
+              <div class="flex items-center space-x-1">
+                <input type="number" min="0" id="coin20" class="denom-input w-full bg-white border border-amber-300 rounded-xl p-2 text-amber-800 font-bold focus:ring-2 focus:ring-amber-400 focus:outline-none transition" placeholder="0">
+                <span id="sub20" class="w-16 text-right font-extrabold text-amber-700 truncate">₹0</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- RUPEE NOTES SECTION -->
+        <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200 space-y-3">
+          <div class="flex justify-between items-center border-b border-slate-200 pb-2">
+            <span class="font-bold text-emerald-700 uppercase tracking-wider flex items-center space-x-2">
+              <i class="fa-solid fa-money-bill text-emerald-600"></i>
+              <span>Currency Notes (₹5 to ₹500)</span>
+            </span>
+            <span id="notesSubtotal" class="font-extrabold text-emerald-700 text-sm">₹0</span>
+          </div>
+
+          <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            <div>
+              <label class="block text-slate-600 font-semibold mb-1">₹5 Note Count</label>
+              <div class="flex items-center space-x-1">
+                <input type="number" min="0" id="note5" class="denom-input w-full bg-white border border-slate-300 rounded-xl p-2 text-slate-900 font-semibold focus:ring-2 focus:ring-emerald-500 focus:outline-none transition" placeholder="0">
+                <span id="subNote5" class="w-16 text-right font-bold text-slate-600 truncate">₹0</span>
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-slate-600 font-semibold mb-1">₹10 Note Count</label>
+              <div class="flex items-center space-x-1">
+                <input type="number" min="0" id="note10" class="denom-input w-full bg-white border border-slate-300 rounded-xl p-2 text-slate-900 font-semibold focus:ring-2 focus:ring-emerald-500 focus:outline-none transition" placeholder="0">
+                <span id="subNote10" class="w-16 text-right font-bold text-slate-600 truncate">₹0</span>
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-slate-600 font-semibold mb-1">₹20 Note Count</label>
+              <div class="flex items-center space-x-1">
+                <input type="number" min="0" id="note20" class="denom-input w-full bg-white border border-slate-300 rounded-xl p-2 text-slate-900 font-semibold focus:ring-2 focus:ring-emerald-500 focus:outline-none transition" placeholder="0">
+                <span id="subNote20" class="w-16 text-right font-bold text-slate-600 truncate">₹0</span>
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-slate-600 font-semibold mb-1">₹50 Note Count</label>
+              <div class="flex items-center space-x-1">
+                <input type="number" min="0" id="note50" class="denom-input w-full bg-white border border-slate-300 rounded-xl p-2 text-slate-900 font-semibold focus:ring-2 focus:ring-emerald-500 focus:outline-none transition" placeholder="0">
+                <span id="subNote50" class="w-16 text-right font-bold text-slate-600 truncate">₹0</span>
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-slate-600 font-semibold mb-1">₹100 Note Count</label>
+              <div class="flex items-center space-x-1">
+                <input type="number" min="0" id="note100" class="denom-input w-full bg-white border border-slate-300 rounded-xl p-2 text-slate-900 font-semibold focus:ring-2 focus:ring-emerald-500 focus:outline-none transition" placeholder="0">
+                <span id="subNote100" class="w-16 text-right font-bold text-slate-600 truncate">₹0</span>
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-slate-600 font-semibold mb-1">₹200 Note Count</label>
+              <div class="flex items-center space-x-1">
+                <input type="number" min="0" id="note200" class="denom-input w-full bg-white border border-slate-300 rounded-xl p-2 text-slate-900 font-semibold focus:ring-2 focus:ring-emerald-500 focus:outline-none transition" placeholder="0">
+                <span id="subNote200" class="w-16 text-right font-bold text-slate-600 truncate">₹0</span>
+              </div>
+            </div>
+
+            <div class="col-span-2 sm:col-span-1">
+              <label class="block text-emerald-800 font-bold mb-1">₹500 Note Count</label>
+              <div class="flex items-center space-x-1">
+                <input type="number" min="0" id="note500" class="denom-input w-full bg-white border border-emerald-300 rounded-xl p-2 text-emerald-800 font-bold focus:ring-2 focus:ring-emerald-500 focus:outline-none transition" placeholder="0">
+                <span id="subNote500" class="w-16 text-right font-extrabold text-emerald-700 truncate">₹0</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- Main Section: Form & Realtime Audit Grid -->
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+
+      <!-- SECTION 1: Revenue & Extra Charges Breakdown -->
+      <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4 flex flex-col justify-between">
+        <div>
+          <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+            <h2 class="text-sm font-bold text-amber-700 uppercase tracking-wide flex items-center space-x-2">
+              <i class="fa-solid fa-receipt text-amber-600"></i>
+              <span>1. Revenue Breakdown (₹)</span>
+            </h2>
+            <span class="text-[10px] bg-slate-100 text-slate-600 px-2 py-0.5 rounded border border-slate-200">Gross Sales</span>
+          </div>
+
+          <div class="space-y-3 mt-4 text-xs">
+            <div>
+              <label class="block text-slate-700 font-medium mb-1">Total Liquor Sale (₹)</label>
+              <div class="relative">
+                <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-400 font-semibold">₹</span>
+                <input type="number" id="liquorSale" min="0" class="calc-input w-full bg-slate-50 border border-slate-300 rounded-lg pl-7 pr-3 py-2 text-slate-900 font-medium focus:ring-2 focus:ring-amber-500 focus:outline-none" placeholder="0">
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-slate-700 font-medium mb-1">Total Food Sale (₹)</label>
+                <div class="relative">
+                  <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-400 font-semibold">₹</span>
+                  <input type="number" id="foodSale" min="0" class="calc-input w-full bg-slate-50 border border-slate-300 rounded-lg pl-7 pr-3 py-2 text-slate-900 font-medium focus:ring-2 focus:ring-amber-500 focus:outline-none" placeholder="0">
+                </div>
+              </div>
+              <div>
+                <label class="block text-slate-700 font-medium mb-1">Food Cart Sale (₹)</label>
+                <div class="relative">
+                  <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-400 font-semibold">₹</span>
+                  <input type="number" id="foodCartSale" min="0" class="calc-input w-full bg-slate-50 border border-slate-300 rounded-lg pl-7 pr-3 py-2 text-slate-900 font-medium focus:ring-2 focus:ring-amber-500 focus:outline-none" placeholder="0">
+                </div>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-slate-700 font-medium mb-1">Whiskey Seating (₹)</label>
+                <div class="relative">
+                  <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-400 font-semibold">₹</span>
+                  <input type="number" id="whiskeySeating" min="0" class="calc-input w-full bg-slate-50 border border-slate-300 rounded-lg pl-7 pr-3 py-2 text-slate-900 font-medium focus:ring-2 focus:ring-amber-500 focus:outline-none" placeholder="0">
+                </div>
+              </div>
+              <div>
+                <label class="block text-slate-700 font-medium mb-1">Beer Seating Charge (₹)</label>
+                <div class="relative">
+                  <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-400 font-semibold">₹</span>
+                  <input type="number" id="beerSeating" min="0" class="calc-input w-full bg-slate-50 border border-slate-300 rounded-lg pl-7 pr-3 py-2 text-slate-900 font-medium focus:ring-2 focus:ring-amber-500 focus:outline-none" placeholder="0">
+                </div>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-slate-700 font-medium mb-1">Cabin Charge (₹)</label>
+                <div class="relative">
+                  <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-400 font-semibold">₹</span>
+                  <input type="number" id="cabinCharge" min="0" class="calc-input w-full bg-slate-50 border border-slate-300 rounded-lg pl-7 pr-3 py-2 text-slate-900 font-medium focus:ring-2 focus:ring-amber-500 focus:outline-none" placeholder="0">
+                </div>
+              </div>
+              <div>
+                <label class="block text-slate-700 font-medium mb-1">Water + Soda + Coke (₹)</label>
+                <div class="relative">
+                  <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-400 font-semibold">₹</span>
+                  <input type="number" id="beverageCharge" min="0" class="calc-input w-full bg-slate-50 border border-slate-300 rounded-lg pl-7 pr-3 py-2 text-slate-900 font-medium focus:ring-2 focus:ring-amber-500 focus:outline-none" placeholder="0">
+                </div>
+              </div>
+            </div>
+
+            <div class="pt-2">
+              <label class="block font-semibold mb-1 text-rose-600">Total Discount Given (₹)</label>
+              <div class="relative">
+                <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-rose-500 font-semibold">₹</span>
+                <input type="number" id="discountGiven" min="0" class="calc-input w-full bg-slate-50 border border-rose-200 rounded-lg pl-7 pr-3 py-2 text-rose-700 font-semibold focus:ring-2 focus:ring-rose-500 focus:outline-none" placeholder="0">
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="bg-slate-50 p-3 rounded-xl border border-slate-200 flex justify-between items-center text-xs mt-3">
+          <span class="text-slate-600 font-medium">Category Gross Sum:</span>
+          <span id="subtotalGrossDisplay" class="font-bold text-amber-700 text-sm">₹0</span>
+        </div>
+      </div>
+
+      <!-- SECTION 2: Payments, UPI Channels & Outflows -->
+      <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4 flex flex-col justify-between">
+        <div>
+          <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+            <h2 class="text-sm font-bold text-blue-700 uppercase tracking-wide flex items-center space-x-2">
+              <i class="fa-solid fa-credit-card text-blue-600"></i>
+              <span>2. Payments & Digital Sales (₹)</span>
+            </h2>
+            <span class="text-[10px] bg-slate-100 text-slate-600 px-2 py-0.5 rounded border border-slate-200">Digital / Credit</span>
+          </div>
+
+          <div class="space-y-3 mt-4 text-xs">
+            <!-- 4 UPI Input Fields -->
+            <div class="bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-2">
+              <div class="flex justify-between items-center mb-1">
+                <span class="text-[11px] font-bold text-blue-700 uppercase tracking-wider">UPI Sales (4 Channels)</span>
+                <span id="upiSubtotalDisplay" class="text-[11px] font-semibold text-blue-600">Total: ₹0</span>
+              </div>
+              
+              <div class="relative">
+                <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-400 font-medium text-xs">UPI 1</span>
+                <input type="number" id="upi1" min="0" class="calc-input w-full bg-white border border-slate-300 rounded-md pl-14 pr-3 py-1.5 text-slate-900 font-medium focus:ring-2 focus:ring-blue-500 focus:outline-none" placeholder="QR / GPay (₹)">
+              </div>
+              <div class="relative">
+                <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-400 font-medium text-xs">UPI 2</span>
+                <input type="number" id="upi2" min="0" class="calc-input w-full bg-white border border-slate-300 rounded-md pl-14 pr-3 py-1.5 text-slate-900 font-medium focus:ring-2 focus:ring-blue-500 focus:outline-none" placeholder="PhonePe / Paytm (₹)">
+              </div>
+              <div class="relative">
+                <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-400 font-medium text-xs">UPI 3</span>
+                <input type="number" id="upi3" min="0" class="calc-input w-full bg-white border border-slate-300 rounded-md pl-14 pr-3 py-1.5 text-slate-900 font-medium focus:ring-2 focus:ring-blue-500 focus:outline-none" placeholder="Counter POS UPI (₹)">
+              </div>
+              <div class="relative">
+                <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-blue-600 font-bold text-xs">UPI Swipe</span>
+                <input type="number" id="upiSwipe" min="0" class="calc-input w-full bg-white border border-blue-300 rounded-md pl-20 pr-3 py-1.5 text-blue-800 font-bold focus:ring-2 focus:ring-blue-500 focus:outline-none" placeholder="UPI Card/Swipe Machine (₹)">
+              </div>
+            </div>
+
+            <!-- Cash Credit vs Collection -->
+            <div class="space-y-3">
+              <!-- Dynamic Cash Credit Manager -->
+              <div class="bg-slate-50 p-3 rounded-xl border border-amber-200 space-y-2">
+                <div class="flex justify-between items-center">
+                  <label class="block font-bold text-amber-800 text-xs flex items-center space-x-1.5">
+                    <i class="fa-solid fa-hand-holding-dollar text-amber-600"></i>
+                    <span>Cash Credit (Udhar Given) Breakdown</span>
+                  </label>
+                  <button type="button" onclick="addCreditRow()" class="bg-amber-100 hover:bg-amber-200 text-amber-800 text-[11px] font-bold px-2 py-0.5 rounded-lg border border-amber-300 transition flex items-center space-x-1">
+                    <i class="fa-solid fa-plus text-[10px]"></i>
+                    <span>Add Credit Entry</span>
+                  </button>
+                </div>
+                <div id="creditRowsContainer" class="space-y-2 max-h-36 overflow-y-auto pr-1">
+                  <!-- Dynamic Credit Rows Injected Here -->
+                </div>
+                <div class="flex justify-between items-center text-xs pt-1 border-t border-slate-200">
+                  <span class="text-slate-600 font-medium">Total Cash Credit:</span>
+                  <span id="cashCreditTotalDisplay" class="font-bold text-amber-700">₹0</span>
+                </div>
+                <input type="hidden" id="cashCredit" value="0">
+              </div>
+
+              <!-- Dynamic Cash Collection Manager -->
+              <div class="bg-slate-50 p-3 rounded-xl border border-emerald-200 space-y-2">
+                <div class="flex justify-between items-center">
+                  <label class="block font-bold text-emerald-800 text-xs flex items-center space-x-1.5">
+                    <i class="fa-solid fa-wallet text-emerald-600"></i>
+                    <span>Cash Collection (Udhar Received) Breakdown</span>
+                  </label>
+                  <button type="button" onclick="addCollectionRow()" class="bg-emerald-100 hover:bg-emerald-200 text-emerald-800 text-[11px] font-bold px-2 py-0.5 rounded-lg border border-emerald-300 transition flex items-center space-x-1">
+                    <i class="fa-solid fa-plus text-[10px]"></i>
+                    <span>Add Collection Entry</span>
+                  </button>
+                </div>
+                <div id="collectionRowsContainer" class="space-y-2 max-h-36 overflow-y-auto pr-1">
+                  <!-- Dynamic Collection Rows Injected Here -->
+                </div>
+                <div class="flex justify-between items-center text-xs pt-1 border-t border-slate-200">
+                  <span class="text-slate-600 font-medium">Total Cash Collection:</span>
+                  <span id="cashCollectionTotalDisplay" class="font-bold text-emerald-700">₹0</span>
+                </div>
+                <input type="hidden" id="cashCollection" value="0">
+              </div>
+            </div>
+
+            <!-- Outflows: Expenses & Cash Taken -->
+            <div class="space-y-2 bg-slate-50 p-3 rounded-xl border border-slate-200">
+              <div class="flex justify-between items-center">
+                <label class="block font-semibold text-rose-700 text-xs">Daily Expenses Breakdown (₹)</label>
+                <button type="button" onclick="addExpenseRow()" class="bg-rose-100 hover:bg-rose-200 text-rose-700 text-[11px] font-bold px-2.5 py-1 rounded-lg border border-rose-300 transition flex items-center space-x-1">
+                  <i class="fa-solid fa-plus text-[10px]"></i>
+                  <span>Add Expense Item</span>
+                </button>
+              </div>
+
+              <!-- Dynamic Expenses Container -->
+              <div id="expenseRowsContainer" class="space-y-2 max-h-48 overflow-y-auto pr-1">
+                <!-- Dynamic Rows Injected Here -->
+              </div>
+
+              <!-- Daily Expenses Total Display -->
+              <div class="flex justify-between items-center text-xs pt-1 border-t border-slate-200">
+                <span class="text-slate-600 font-medium">Total Daily Expenses:</span>
+                <span id="dailyExpensesTotalDisplay" class="font-bold text-rose-600">₹0</span>
+              </div>
+              <input type="hidden" id="dailyExpenses" value="0">
+            </div>
+
+            <!-- Standalone Buy Chicken Memo (Not connected to cash/sales formulas) -->
+            <div class="bg-orange-50/70 p-3 rounded-xl border border-orange-200 space-y-2">
+              <div class="flex justify-between items-center">
+                <label class="block font-bold text-orange-800 text-xs flex items-center space-x-1.5">
+                  <i class="fa-solid fa-drumstick-bite text-orange-600"></i>
+                  <span>Buy Chicken Log (Memo Only)</span>
+                </label>
+                <span class="text-[10px] bg-orange-100 text-orange-700 px-2 py-0.5 rounded font-semibold border border-orange-200">No Formula Impact</span>
+              </div>
+              <div class="grid grid-cols-2 gap-2">
+                <div>
+                  <label class="block text-[11px] font-medium text-slate-600 mb-1">Chicken Weight (kg)</label>
+                  <div class="relative">
+                    <input type="number" id="chickenWeight" min="0" step="0.01" class="w-full bg-white border border-orange-300 rounded-lg pl-2.5 pr-8 py-1.5 text-slate-900 font-semibold focus:ring-2 focus:ring-orange-500 focus:outline-none" placeholder="0.00">
+                    <span class="absolute inset-y-0 right-0 pr-2.5 flex items-center text-slate-400 font-semibold text-[10px]">kg</span>
+                  </div>
+                </div>
+                <div>
+                  <label class="block text-[11px] font-medium text-slate-600 mb-1">Chicken Price (₹)</label>
+                  <div class="relative">
+                    <span class="absolute inset-y-0 left-0 pl-2.5 flex items-center text-orange-500 font-semibold text-xs">₹</span>
+                    <input type="number" id="chickenPrice" min="0" step="1" class="w-full bg-white border border-orange-300 rounded-lg pl-6 pr-2.5 py-1.5 text-orange-800 font-bold focus:ring-2 focus:ring-orange-500 focus:outline-none" placeholder="0">
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Dynamic Cash Taken by Owner/Manager Breakdown -->
+            <div class="bg-indigo-50/70 p-3 rounded-xl border border-indigo-200 space-y-2">
+              <div class="flex justify-between items-center">
+                <label class="block font-bold text-indigo-800 text-xs flex items-center space-x-1.5">
+                  <i class="fa-solid fa-user-tie text-indigo-600"></i>
+                  <span>Cash Taken by Owner/Manager (₹)</span>
+                </label>
+                <button type="button" onclick="addCashTakenRow()" class="bg-indigo-100 hover:bg-indigo-200 text-indigo-800 text-[11px] font-bold px-2.5 py-0.5 rounded-lg border border-indigo-300 transition flex items-center space-x-1">
+                  <i class="fa-solid fa-plus text-[10px]"></i>
+                  <span>Add Cash Taken</span>
+                </button>
+              </div>
+
+              <!-- Live Blinking Alert Banner when Cash Taken > 0 -->
+              <div id="cashTakenBlinkAlert" class="hidden blink-cash-taken bg-indigo-600 text-white p-2.5 rounded-xl border border-indigo-400 shadow-md text-[11px] space-y-1">
+                <div class="flex items-center justify-between font-extrabold uppercase tracking-wider text-[10px] text-amber-300">
+                  <span class="flex items-center space-x-1.5">
+                    <i class="fa-solid fa-bell fa-shake"></i>
+                    <span>Active Cash Taken Alert</span>
+                  </span>
+                  <span id="cashTakenBlinkTotalBadge" class="bg-white/20 text-white px-2 py-0.5 rounded-full">₹0</span>
+                </div>
+                <div id="cashTakenBlinkSummaryList" class="font-semibold text-white leading-snug"></div>
+              </div>
+
+              <!-- Dynamic Cash Taken Rows Container -->
+              <div id="cashTakenRowsContainer" class="space-y-2 max-h-48 overflow-y-auto pr-1">
+                <!-- Dynamic Rows Injected Here -->
+              </div>
+
+              <div class="flex justify-between items-center text-xs pt-1 border-t border-indigo-200">
+                <span class="text-slate-700 font-medium">Total Net Cash Taken:</span>
+                <span id="cashTakenTotalDisplay" class="font-bold text-indigo-700">₹0</span>
+              </div>
+              <input type="hidden" id="cashTaken" value="0">
+            </div>
+          </div>
+        </div>
+
+        <div class="bg-slate-50 p-3 rounded-xl border border-slate-200 flex justify-between items-center text-xs mt-3">
+          <span class="text-slate-600 font-medium">Non-Cash + Outflows Sum:</span>
+          <span id="nonCashSubtotalDisplay" class="font-bold text-blue-700 text-sm">₹0</span>
+        </div>
+      </div>
+
+      <!-- SECTION 3: Counter Reconciliation & Drawer Audit -->
+      <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4 flex flex-col justify-between">
+        <div>
+          <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+            <h2 class="text-sm font-bold text-emerald-700 uppercase tracking-wide flex items-center space-x-2">
+              <i class="fa-solid fa-vault text-emerald-600"></i>
+              <span>3. Cash Drawer Reconciliation</span>
+            </h2>
+            <span class="text-[10px] bg-slate-100 text-slate-600 px-2 py-0.5 rounded border border-slate-200">Audit</span>
+          </div>
+
+          <div class="space-y-3 mt-4 text-xs">
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-slate-700 font-medium mb-1">Opening Cash (₹)</label>
+                <div class="relative">
+                  <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-400 font-semibold">₹</span>
+                  <input type="number" id="openingBalance" min="0" class="calc-input w-full bg-slate-50 border border-slate-300 rounded-lg pl-7 pr-3 py-2 text-slate-900 font-medium focus:ring-2 focus:ring-emerald-500 focus:outline-none" placeholder="0">
+                </div>
+              </div>
+              <div>
+                <label class="block text-emerald-800 font-bold mb-1">Actual Physical Closing (₹)</label>
+                <div class="relative">
+                  <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-emerald-600 font-semibold">₹</span>
+                  <input type="number" id="closingBalance" min="0" class="calc-input w-full bg-slate-50 border border-emerald-400 rounded-lg pl-7 pr-3 py-2 text-emerald-800 font-bold focus:ring-2 focus:ring-emerald-500 focus:outline-none" placeholder="0">
+                </div>
+              </div>
+            </div>
+
+            <!-- Live Calculation Breakdown Box -->
+            <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-200 space-y-1.5 text-[11px] leading-tight mt-3">
+              <div class="flex justify-between text-slate-600">
+                <span>Gross Revenue:</span>
+                <span id="summaryGross" class="font-semibold text-slate-900">₹0</span>
+              </div>
+              <div class="flex justify-between text-slate-600">
+                <span>(-) Total Discount:</span>
+                <span id="summaryDiscount" class="font-semibold text-rose-600">₹0</span>
+              </div>
+              <div class="flex justify-between text-slate-800 font-semibold pt-1 border-t border-slate-200">
+                <span>(=) Actual Sales (Cash+Online):</span>
+                <span id="summaryActualSales" class="font-bold text-emerald-700">₹0</span>
+              </div>
+              <div class="flex justify-between text-slate-600">
+                <span>(-) Total Digital (UPI 1+2+3+Swipe):</span>
+                <span id="summaryUPI" class="font-semibold text-blue-600">₹0</span>
+              </div>
+              <div class="flex justify-between text-slate-600">
+                <span>(-) Cash Credit (Udhar):</span>
+                <span id="summaryCredit" class="font-semibold text-amber-600">₹0</span>
+              </div>
+              <div class="flex justify-between text-slate-600">
+                <span>(+) Cash Collection:</span>
+                <span id="summaryCollections" class="font-semibold text-emerald-600">₹0</span>
+              </div>
+              <div class="flex justify-between text-amber-800 font-semibold pt-1 border-t border-slate-200">
+                <span>(=) Net Cash In Counter:</span>
+                <span id="summaryNetCashIn" class="font-bold">₹0</span>
+              </div>
+              <div class="flex justify-between text-cyan-800 font-semibold">
+                <span>(=) Formula Net Cash (Coll+Exp-Open):</span>
+                <span id="summaryFormulaNetCash" class="font-bold">₹0</span>
+              </div>
+              <div class="flex justify-between text-slate-600">
+                <span>(+) Opening Cash Balance:</span>
+                <span id="summaryOpening" class="font-semibold text-slate-800">₹0</span>
+              </div>
+              <div class="flex justify-between text-slate-600">
+                <span>(-) Daily Expenses Paid:</span>
+                <span id="summaryExpenses" class="font-semibold text-rose-600">₹0</span>
+              </div>
+              <div class="flex justify-between text-slate-600">
+                <span>(-) Net Cash Taken by Owner:</span>
+                <span id="summaryCashTaken" class="font-semibold text-indigo-600">₹0</span>
+              </div>
+              <div class="flex justify-between text-purple-800 font-semibold pt-1 border-t border-slate-200">
+                <span>(=) Actual Physical Stock (Denom - Taken):</span>
+                <span id="summaryPhysicalStock" class="font-bold">₹0</span>
+              </div>
+              <div class="flex justify-between text-xs font-bold text-cyan-800 pt-1.5 border-t border-slate-200">
+                <span>(=) Expected Cash in Drawer:</span>
+                <span id="summaryExpectedDrawer">₹0</span>
+              </div>
+              <div class="flex justify-between text-xs font-bold pt-1 border-t border-slate-200">
+                <span>Surplus (+) / Deficit (-):</span>
+                <span id="summarySurplusDeficit" class="text-slate-800">₹0</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Action Buttons -->
+        <div class="flex space-x-2 pt-2">
+          <button id="saveBtn" onclick="previewBeforeSave()" class="flex-1 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-slate-950 font-bold py-2.5 rounded-xl shadow transition flex items-center justify-center space-x-2 text-xs">
+            <i class="fa-solid fa-eye"></i>
+            <span id="saveBtnText">Preview & Save Daily Entry</span>
+          </button>
+          <button onclick="printReport()" class="bg-slate-200 hover:bg-slate-300 text-slate-700 px-3.5 py-2.5 rounded-xl transition text-xs font-semibold flex items-center justify-center border border-slate-300" title="Print Daily Summary">
+            <i class="fa-solid fa-print"></i>
+          </button>
+        </div>
+
+      </div>
+
+    </div>
+
+    <!-- SAVED RECORDS TABLE & HISTORY LOG -->
+    <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+      
+      <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b border-slate-100 pb-4">
+        <div>
+          <h2 class="text-sm font-bold text-slate-800 flex items-center space-x-2">
+            <i class="fa-solid fa-database text-amber-600"></i>
+            <span>Saved Records Log (Full INR Breakdown — Cloud Synced)</span>
+          </h2>
+          <p class="text-xs text-slate-500">View, search, edit, update, or inspect all saved daily reports in real time</p>
+        </div>
+
+        <div class="flex items-center space-x-2 w-full sm:w-auto">
+          <!-- Search / Date Filter -->
+          <div class="relative w-full sm:w-64">
+            <i class="fa-solid fa-magnifying-glass absolute left-3 top-2.5 text-slate-400 text-xs"></i>
+            <input type="text" id="tableSearch" onkeyup="filterTable()" placeholder="Search date or amount..." class="w-full bg-slate-50 border border-slate-300 rounded-lg pl-8 pr-3 py-1.5 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500">
+          </div>
+        </div>
+      </div>
+
+      <!-- Active Pending Non-Staff Credit Summary Strip (Auto-omits cleared names) -->
+      <div id="pendingNonStaffCreditBanner" class="hidden bg-rose-50 border border-rose-200 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div class="flex items-center space-x-2">
+          <span class="bg-rose-600 text-white px-2 py-0.5 rounded-md font-bold text-[10px] uppercase tracking-wider">Active Pending Credit (Non-Staff)</span>
+          <div id="pendingNonStaffNamesList" class="flex flex-wrap gap-1.5"></div>
+        </div>
+        <div class="font-extrabold text-rose-700">
+          Total Pending: <span id="pendingNonStaffTotalAmount">₹0</span>
+        </div>
+      </div>
+
+      <!-- Table Container -->
+      <div class="overflow-x-auto rounded-xl border border-slate-200">
+        <table class="w-full text-left text-xs text-slate-700 min-w-[1820px]">
+          <thead class="bg-slate-100 uppercase text-[10px] font-bold text-slate-600 tracking-wider">
+            <tr>
+              <th class="p-3 sticky left-0 bg-slate-100 z-10 border-r border-slate-200">Date</th>
+              <th class="p-3">Liquor (₹)</th>
+              <th class="p-3">Food (₹)</th>
+              <th class="p-3">Cart (₹)</th>
+              <th class="p-3">Whiskey Stg (₹)</th>
+              <th class="p-3">Beer Stg (₹)</th>
+              <th class="p-3">Cabin (₹)</th>
+              <th class="p-3">Soda/Coke (₹)</th>
+              <th class="p-3 text-rose-600">Discount (₹)</th>
+              <th class="p-3 text-slate-900 font-bold">Gross (₹)</th>
+              <th class="p-3 text-emerald-700 font-bold">Actual Sales (₹)</th>
+              <th class="p-3">UPI 1 (₹)</th>
+              <th class="p-3">UPI 2 (₹)</th>
+              <th class="p-3">UPI 3 (₹)</th>
+              <th class="p-3 text-blue-600 font-bold">UPI Swipe (₹)</th>
+              <th class="p-3 text-amber-700">Credit (₹)</th>
+              <th class="p-3 bg-rose-50 text-rose-700 font-extrabold border-x border-rose-200">Pending Credit (Non-Staff)</th>
+              <th class="p-3 text-emerald-700">Collect (₹)</th>
+              <th class="p-3 text-cyan-700 font-bold">Net Cash (Formula) (₹)</th>
+              <th class="p-3 text-amber-700 font-bold">High Notes (100/200/500) (₹)</th>
+              <th class="p-3 text-rose-600">Expenses (₹)</th>
+              <th class="p-3 bg-orange-50 text-orange-800 font-bold border-x border-orange-200">Buy Chicken (Wt / Price)</th>
+              <th class="p-3 text-indigo-700">Cash Taken (₹ & Details)</th>
+              <th class="p-3 text-purple-700 font-bold">Physical Stock (₹)</th>
+              <th class="p-3">Opening (₹)</th>
+              <th class="p-3 font-semibold text-emerald-700">Closing (₹)</th>
+              <th class="p-3 font-bold text-cyan-700">Expected Drawer (₹)</th>
+              <th class="p-3 font-bold">Surplus / Deficit (₹)</th>
+              <th class="p-3 sticky right-0 bg-slate-100 z-10 border-l border-slate-200 text-center">Actions</th>
+            </tr>
+          </thead>
+          <tbody id="logTableBody" class="divide-y divide-slate-200">
+            <!-- Dynamically Rendered -->
+          </tbody>
+        </table>
+      </div>
+
+    </div>
+
+  </main>
+
+  <!-- RECORD DETAILS MODAL -->
+  <div id="detailModal" class="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-50 flex items-center justify-center hidden p-4">
+    <div class="bg-white border border-slate-200 rounded-2xl max-w-2xl w-full p-6 space-y-5 shadow-2xl relative max-h-[90vh] overflow-y-auto">
+      <button onclick="closeModal()" class="absolute top-4 right-4 text-slate-400 hover:text-slate-600 text-lg">
+        <i class="fa-solid fa-xmark"></i>
+      </button>
+
+      <div class="flex items-center space-x-3 border-b border-slate-100 pb-3">
+        <div class="bg-amber-100 text-amber-700 p-2 rounded-xl">
+          <i class="fa-solid fa-file-invoice-dollar text-xl"></i>
+        </div>
+        <div>
+          <h3 id="modalTitle" class="text-base font-bold text-slate-900">Full Shift Audit Detail</h3>
+          <p id="modalDate" class="text-xs text-amber-700 font-semibold"></p>
+        </div>
+      </div>
+
+      <div id="modalBody" class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+        <!-- Dynamically filled details -->
+      </div>
+
+      <div id="modalFooter" class="flex justify-end space-x-3 border-t border-slate-100 pt-4">
+        <button onclick="closeModal()" class="bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs px-4 py-2 rounded-lg transition">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- PRINT RECEIPT SECTION -->
+  <div id="print-section" class="hidden">
+    <h2 style="font-size: 18px; font-weight: bold;">Daily Sales & Cash Reconciliation Audit Report</h2>
+    <p id="printDate" style="font-size: 12px; margin-bottom: 15px;"></p>
+    <div id="printContent"></div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // SUPABASE CLOUD STORAGE & REAL-TIME SYNC CONFIGURATION
+    // Project ID: akotpoephfxojlklvrta
+    // API Key: sb_publishable_JgOm2NZaxKzyLcjUj-Wi5w_H4UXB9cy
+    // =========================================================================
+    const SUPABASE_PROJECT_ID = 'akotpoephfxojlklvrta';
+    const SUPABASE_URL = `https://${SUPABASE_PROJECT_ID}.supabase.co`;
+    const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_JgOm2NZaxKzyLcjUj-Wi5w_H4UXB9cy';
+    const SUPABASE_TABLE = 'sales_records';
+
+    const supabaseClient = (window.supabase && typeof window.supabase.createClient === 'function')
+      ? window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+          realtime: { params: { eventsPerSecond: 10 } }
+        })
+      : null;
+
+    let realtimeChannel = null;
+    let isCloudSyncing = false;
+
+    function updateSyncBadge(statusText, mode = 'syncing') {
+      const badge = document.getElementById('cloudSyncBadge');
+      if (!badge) return;
+      if (mode === 'live') {
+        badge.className = 'text-[10px] font-bold tracking-wider px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 flex items-center gap-1';
+        badge.innerHTML = `<i class="fa-solid fa-circle text-[7px] text-emerald-600 animate-pulse"></i><span>${statusText}</span>`;
+      } else if (mode === 'error') {
+        badge.className = 'text-[10px] font-bold tracking-wider px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-300 flex items-center gap-1';
+        badge.innerHTML = `<i class="fa-solid fa-triangle-exclamation text-[10px]"></i><span>${statusText}</span>`;
+      } else {
+        badge.className = 'text-[10px] font-bold tracking-wider px-2 py-0.5 rounded-full bg-sky-100 text-sky-800 border border-sky-300 flex items-center gap-1';
+        badge.innerHTML = `<i class="fa-solid fa-cloud-arrow-up text-[10px]"></i><span>${statusText}</span>`;
+      }
+    }
+
+    function persistLocalCache(records) {
+      const sorted = [...(records || [])].sort((a, b) => new Date(b.date) - new Date(a.date));
+      localStorage.setItem('pos_sales_records', JSON.stringify(sorted));
+      localStorage.setItem('pos_sales_records_autobackup', JSON.stringify({
+        timestamp: new Date().toISOString(),
+        records: sorted
+      }));
+      cachedRecords = sorted;
+      return sorted;
+    }
+
+    async function upsertRecordToCloud(record) {
+      if (!supabaseClient) return { ok: false, error: 'Supabase client unavailable' };
+      try {
+        const { error } = await supabaseClient
+          .from(SUPABASE_TABLE)
+          .upsert({
+            id: record.id,
+            date: record.date,
+            record_data: record,
+            updated_at: new Date().toISOString()
+          }, { onConflict: 'id' });
+        if (error) throw error;
+        return { ok: true };
+      } catch (err) {
+        console.error('Supabase upsert error:', err);
+        return { ok: false, error: err.message || 'Cloud save failed' };
+      }
+    }
+
+    async function upsertManyRecordsToCloud(recordsList) {
+      if (!supabaseClient || !Array.isArray(recordsList) || recordsList.length === 0) return { ok: false };
+      try {
+        const payload = recordsList.map(r => ({
+          id: r.id,
+          date: r.date,
+          record_data: r,
+          updated_at: new Date().toISOString()
+        }));
+        const { error } = await supabaseClient
+          .from(SUPABASE_TABLE)
+          .upsert(payload, { onConflict: 'id' });
+        if (error) throw error;
+        return { ok: true };
+      } catch (err) {
+        console.error('Supabase bulk upsert error:', err);
+        return { ok: false, error: err.message || 'Bulk cloud sync failed' };
+      }
+    }
+
+    async function deleteRecordFromCloud(id) {
+      if (!supabaseClient) return { ok: false };
+      try {
+        const { error } = await supabaseClient
+          .from(SUPABASE_TABLE)
+          .delete()
+          .eq('id', id);
+        if (error) throw error;
+        return { ok: true };
+      } catch (err) {
+        console.error('Supabase delete error:', err);
+        return { ok: false, error: err.message || 'Cloud delete failed' };
+      }
+    }
+
+    async function syncWithCloud(showFeedback = false) {
+      if (!supabaseClient || isCloudSyncing) return;
+      isCloudSyncing = true;
+      updateSyncBadge('Cloud Sync: Syncing...', 'syncing');
+
+      try {
+        const { data, error } = await supabaseClient
+          .from(SUPABASE_TABLE)
+          .select('id, date, record_data, updated_at')
+          .order('date', { ascending: false });
+
+        if (error) throw error;
+
+        const cloudRecords = (data || [])
+          .map(row => row.record_data)
+          .filter(Boolean);
+
+        const localRecords = getRecords(true);
+
+        // If cloud has records, merge with any local-only records and push local-only ones up
+        if (cloudRecords.length > 0) {
+          const mapById = new Map();
+          cloudRecords.forEach(r => { if (r && r.id) mapById.set(r.id, r); });
+
+          const localOnly = [];
+          localRecords.forEach(r => {
+            if (r && r.id && !mapById.has(r.id)) {
+              mapById.set(r.id, r);
+              localOnly.push(r);
+            }
+          });
+
+          if (localOnly.length > 0) {
+            await upsertManyRecordsToCloud(localOnly);
+          }
+
+          persistLocalCache(Array.from(mapById.values()));
+          renderTable(cachedRecords);
+          autoPopulateOpeningBalance();
+          calculate();
+        } else if (localRecords.length > 0) {
+          // Seed cloud with existing local records on first sync
+          await upsertManyRecordsToCloud(localRecords);
+        }
+
+        updateSyncBadge('Cloud Sync: Live', 'live');
+        if (showFeedback) {
+          showToast('Synced with Supabase Cloud!', 'success');
+        }
+      } catch (err) {
+        console.error('Supabase fetch error:', err);
+        updateSyncBadge('Cloud Sync: Offline / Check Table', 'error');
+        if (showFeedback) {
+          showToast(`Cloud sync issue: ${err.message || 'Check sales_records table & RLS'}`, 'error');
+        }
+      } finally {
+        isCloudSyncing = false;
+      }
+    }
+
+    function subscribeToRealtimeChanges() {
+      if (!supabaseClient) return;
+      if (realtimeChannel) {
+        supabaseClient.removeChannel(realtimeChannel);
+      }
+
+      realtimeChannel = supabaseClient
+        .channel('public:sales_records_realtime')
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: SUPABASE_TABLE },
+          (payload) => {
+            let current = [...getRecords(true)];
+            const eventType = payload.eventType;
+
+            if (eventType === 'INSERT' || eventType === 'UPDATE') {
+              const incoming = payload.new && payload.new.record_data ? payload.new.record_data : null;
+              if (incoming && incoming.id) {
+                const idx = current.findIndex(r => r.id === incoming.id);
+                if (idx !== -1) {
+                  current[idx] = incoming;
+                } else {
+                  current.unshift(incoming);
+                }
+                persistLocalCache(current);
+                renderTable(cachedRecords);
+                autoPopulateOpeningBalance();
+                calculate();
+                showToast(`Live update from cloud (${incoming.date})`, 'info');
+              }
+            } else if (eventType === 'DELETE') {
+              const deletedId = payload.old && payload.old.id;
+              if (deletedId) {
+                current = current.filter(r => r.id !== deletedId);
+                persistLocalCache(current);
+                renderTable(cachedRecords);
+                autoPopulateOpeningBalance();
+                calculate();
+                showToast('A record was removed in real time.', 'info');
+              }
+            }
+          }
+        )
+        .subscribe((status) => {
+          if (status === 'SUBSCRIBED') {
+            updateSyncBadge('Cloud Sync: Live', 'live');
+          } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+            updateSyncBadge('Cloud Sync: Reconnecting...', 'error');
+          }
+        });
+    }
+
+    // Custom Toast Notification (replaces alert)
+    let toastTimeout = null;
+    function showToast(msg, type = 'info') {
+      const banner = document.getElementById('toastBanner');
+      const icon = document.getElementById('toastIcon');
+      const text = document.getElementById('toastMessage');
+
+      text.innerText = msg;
+      if (type === 'error') {
+        icon.className = 'fa-solid fa-circle-xmark text-rose-400 text-base';
+      } else if (type === 'success') {
+        icon.className = 'fa-solid fa-circle-check text-emerald-400 text-base';
+      } else {
+        icon.className = 'fa-solid fa-circle-info text-amber-400 text-base';
+      }
+
+      banner.classList.remove('hidden');
+      if (toastTimeout) clearTimeout(toastTimeout);
+      toastTimeout = setTimeout(() => {
+        banner.classList.add('hidden');
+      }, 3500);
+    }
+
+    // Custom Confirmation Dialog (replaces confirm)
+    function showConfirm(message, onConfirm) {
+      const modal = document.getElementById('confirmModal');
+      document.getElementById('confirmMessage').innerText = message;
+      modal.classList.remove('hidden');
+
+      const okBtn = document.getElementById('confirmOkBtn');
+      const cancelBtn = document.getElementById('confirmCancelBtn');
+
+      const cleanup = () => {
+        modal.classList.add('hidden');
+        okBtn.onclick = null;
+        cancelBtn.onclick = null;
+      };
+
+      okBtn.onclick = () => {
+        cleanup();
+        onConfirm();
+      };
+      cancelBtn.onclick = cleanup;
+    }
+
+    // Initialize date to today
+    document.getElementById('trackerDate').valueAsDate = new Date();
+
+    let cachedRecords = null;
+    let isCalculating = false;
+
+    function getRecords(forceRefresh = false) {
+      if (!cachedRecords || forceRefresh) {
+        try {
+          const stored = localStorage.getItem('pos_sales_records');
+          cachedRecords = stored ? JSON.parse(stored) : [];
+        } catch(e) {
+          cachedRecords = [];
+        }
+      }
+      return cachedRecords;
+    }
+
+    const CREDIT_COLLECTION_TYPES = [
+      "Regular Customer",
+      "Staff Member",
+      "Supplier / Vendor",
+      "Owner / Partner",
+      "Delivery Agent",
+      "Other / Misc"
+    ];
+
+    const STAFF_PRESET_NAMES = [
+      "Pinku",
+      "Ritu cook",
+      "Bora cook",
+      "Rabha"
+    ];
+
+    const OWNER_TAKEN_NAMES = [
+      "Digu",
+      "Koka",
+      "Chetan",
+      "Rohit",
+      "Others"
+    ];
+
+    const CASH_TAKEN_PURPOSES = [
+      "Deposit to Bank",
+      "Pay to Bond",
+      "Paid to Other",
+      "Cash in Hand",
+      "N/A"
+    ];
+
+    function addCashTakenRow(owner = "Digu", customName = "", purpose = "Deposit to Bank", remarks = "", amount = "") {
+      const container = document.getElementById('cashTakenRowsContainer');
+      const rowId = 'ctaken_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4);
+
+      const row = document.createElement('div');
+      row.id = rowId;
+      row.className = "cashtaken-row bg-white p-2.5 rounded-lg border border-indigo-200 space-y-1.5 text-xs shadow-sm";
+
+      let ownerOptionsHTML = '';
+      OWNER_TAKEN_NAMES.forEach(o => {
+        const selected = o === owner ? 'selected' : '';
+        ownerOptionsHTML += `<option value="${o}" ${selected}>${o}</option>`;
+      });
+
+      let purposeOptionsHTML = '';
+      CASH_TAKEN_PURPOSES.forEach(p => {
+        const selected = p === purpose ? 'selected' : '';
+        purposeOptionsHTML += `<option value="${p}" ${selected}>${p}</option>`;
+      });
+
+      const showCustomOwner = owner === "Others" ? "" : "hidden";
+
+      row.innerHTML = `
+        <div class="flex items-center space-x-1.5">
+          <select onchange="handleCashTakenOwnerChange('${rowId}')" class="ct-owner bg-slate-50 border border-slate-300 rounded-md p-1.5 text-indigo-900 font-bold w-[34%] focus:ring-1 focus:ring-indigo-500 focus:outline-none">
+            ${ownerOptionsHTML}
+          </select>
+          <select onchange="updateCashTakenTotal()" class="ct-purpose bg-slate-50 border border-slate-300 rounded-md p-1.5 text-slate-800 font-semibold w-[40%] focus:ring-1 focus:ring-indigo-500 focus:outline-none">
+            ${purposeOptionsHTML}
+          </select>
+          <div class="relative w-[26%]">
+            <span class="absolute inset-y-0 left-0 pl-1.5 flex items-center text-slate-400 font-semibold text-[10px]">₹</span>
+            <input type="number" min="0" value="${amount}" oninput="updateCashTakenTotal()" class="ct-amount w-full bg-slate-50 border border-slate-300 rounded-md pl-4 pr-1.5 py-1.5 text-indigo-700 font-bold focus:ring-1 focus:ring-indigo-500 focus:outline-none" placeholder="0">
+          </div>
+          <button type="button" onclick="removeCashTakenRow('${rowId}')" class="text-slate-400 hover:text-rose-600 p-1 transition" title="Remove Entry">
+            <i class="fa-solid fa-xmark"></i>
+          </button>
+        </div>
+        <div class="flex items-center space-x-1.5">
+          <input type="text" value="${customName}" oninput="updateCashTakenTotal()" class="ct-custom-name ${showCustomOwner} bg-amber-50 border border-amber-300 rounded-md px-2 py-1 text-amber-900 font-semibold w-[42%] placeholder-amber-500 focus:outline-none focus:ring-1 focus:ring-amber-500 text-[11px]" placeholder="Enter Person Name">
+          <input type="text" value="${remarks}" oninput="updateCashTakenTotal()" class="ct-remarks bg-slate-50 border border-slate-300 rounded-md px-2 py-1 text-slate-700 flex-1 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-indigo-500 text-[11px]" placeholder="Remarks (Bank ref / Bond / Paid to details)">
+        </div>
+      `;
+
+      container.appendChild(row);
+      updateCashTakenTotal();
+    }
+
+    function handleCashTakenOwnerChange(rowId) {
+      const row = document.getElementById(rowId);
+      if (!row) return;
+      const owner = row.querySelector('.ct-owner').value;
+      const customInput = row.querySelector('.ct-custom-name');
+      if (owner === "Others") {
+        customInput.classList.remove('hidden');
+        customInput.focus();
+      } else {
+        customInput.classList.add('hidden');
+        customInput.value = '';
+      }
+      updateCashTakenTotal();
+    }
+
+    function removeCashTakenRow(rowId) {
+      const row = document.getElementById(rowId);
+      if (row) {
+        row.remove();
+        updateCashTakenTotal();
+      }
+    }
+
+    function updateCashTakenTotal() {
+      let total = 0;
+      const activeBadges = [];
+
+      document.querySelectorAll('.cashtaken-row').forEach(row => {
+        const ownerSel = row.querySelector('.ct-owner')?.value || 'Digu';
+        const customName = (row.querySelector('.ct-custom-name')?.value || '').trim();
+        const displayOwner = ownerSel === 'Others' ? (customName || 'Others') : ownerSel;
+        const purpose = row.querySelector('.ct-purpose')?.value || 'Deposit to Bank';
+        const remarks = (row.querySelector('.ct-remarks')?.value || '').trim();
+        const amt = parseFloat(row.querySelector('.ct-amount')?.value) || 0;
+
+        total += amt;
+        if (amt > 0) {
+          const remPart = remarks ? ` [${remarks}]` : '';
+          activeBadges.push(`• ${displayOwner} → ${purpose}${remPart}: ${formatINR(amt)}`);
+        }
+      });
+
+      document.getElementById('cashTaken').value = total;
+      setSafeText('cashTakenTotalDisplay', formatINR(total));
+
+      const blinkBox = document.getElementById('cashTakenBlinkAlert');
+      const blinkList = document.getElementById('cashTakenBlinkSummaryList');
+      const blinkBadge = document.getElementById('cashTakenBlinkTotalBadge');
+
+      if (blinkBox && blinkList && blinkBadge) {
+        if (total > 0) {
+          blinkBox.classList.remove('hidden');
+          blinkBadge.innerText = formatINR(total);
+          blinkList.innerHTML = activeBadges.join('<br>');
+        } else {
+          blinkBox.classList.add('hidden');
+          blinkList.innerHTML = '';
+        }
+      }
+
+      calculateDenominations();
+      calculate();
+    }
+
+    function getCashTakenItemsData() {
+      const items = [];
+      document.querySelectorAll('.cashtaken-row').forEach(row => {
+        const owner = row.querySelector('.ct-owner')?.value || 'Digu';
+        const customName = (row.querySelector('.ct-custom-name')?.value || '').trim();
+        const displayName = owner === 'Others' ? (customName || 'Others') : owner;
+        const purpose = row.querySelector('.ct-purpose')?.value || 'Deposit to Bank';
+        const remarks = (row.querySelector('.ct-remarks')?.value || '').trim();
+        const amount = parseFloat(row.querySelector('.ct-amount')?.value) || 0;
+
+        if (amount > 0 || remarks || customName) {
+          items.push({ owner, customName, displayName, purpose, remarks, amount });
+        }
+      });
+      return items;
+    }
+
+    function setCashTakenItemsData(items) {
+      const container = document.getElementById('cashTakenRowsContainer');
+      container.innerHTML = '';
+      if (items && Array.isArray(items) && items.length > 0) {
+        items.forEach(item => {
+          addCashTakenRow(
+            item.owner || 'Digu',
+            item.customName || '',
+            item.purpose || 'Deposit to Bank',
+            item.remarks || '',
+            item.amount || ''
+          );
+        });
+      } else {
+        addCashTakenRow();
+      }
+      updateCashTakenTotal();
+    }
+
+    function addCreditRow(type = "Regular Customer", name = "", amount = "") {
+      const container = document.getElementById('creditRowsContainer');
+      const rowId = 'cred_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4);
+
+      const row = document.createElement('div');
+      row.id = rowId;
+      row.className = "credit-row bg-white p-2 rounded-lg border border-amber-200 space-y-1.5 text-xs shadow-sm";
+
+      let optionsHTML = '';
+      CREDIT_COLLECTION_TYPES.forEach(t => {
+        const selected = t === type ? 'selected' : '';
+        optionsHTML += `<option value="${t}" ${selected}>${t}</option>`;
+      });
+
+      const showStaffSelect = type === "Staff Member";
+      let staffSelectOptions = '<option value="">-- Select Staff --</option>';
+      STAFF_PRESET_NAMES.forEach(sName => {
+        const sel = sName === name ? 'selected' : '';
+        staffSelectOptions += `<option value="${sName}" ${sel}>${sName}</option>`;
+      });
+      staffSelectOptions += `<option value="CUSTOM" ${(!STAFF_PRESET_NAMES.includes(name) && name) ? 'selected' : ''}>Other / Custom</option>`;
+
+      row.innerHTML = `
+        <div class="flex items-center space-x-2">
+          <select onchange="handleCredTypeChange('${rowId}')" class="cred-type bg-slate-50 border border-slate-300 rounded-md p-1.5 text-slate-900 w-[30%] focus:ring-1 focus:ring-amber-500 focus:outline-none">
+            ${optionsHTML}
+          </select>
+
+          <select onchange="handleStaffPresetChange('${rowId}', 'cred')" class="cred-staff-preset ${showStaffSelect ? '' : 'hidden'} bg-slate-50 border border-amber-300 rounded-md p-1.5 text-amber-900 font-semibold w-[40%] focus:ring-1 focus:ring-amber-500 focus:outline-none">
+            ${staffSelectOptions}
+          </select>
+
+          <input type="text" value="${name}" class="cred-name ${(showStaffSelect && STAFF_PRESET_NAMES.includes(name)) ? 'hidden' : ''} bg-slate-50 border border-slate-300 rounded-md px-2 py-1.5 text-slate-900 w-[40%] placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-amber-500" placeholder="Person / Account Name">
+
+          <div class="relative w-[60%]">
+            <span class="absolute inset-y-0 left-0 pl-2 flex items-center text-slate-400 font-semibold text-[10px]">₹</span>
+            <input type="number" min="0" value="${amount}" oninput="updateCreditTotal()" class="cred-amount w-full bg-slate-50 border border-slate-300 rounded-md pl-5 pr-2 py-1.5 text-amber-700 font-bold focus:ring-1 focus:ring-amber-500 focus:outline-none" placeholder="0">
+          </div>
+          <button type="button" onclick="removeCreditRow('${rowId}')" class="text-slate-400 hover:text-amber-600 p-1 transition">
+            <i class="fa-solid fa-xmark"></i>
+          </button>
+        </div>
+      `;
+
+      container.appendChild(row);
+      updateCreditTotal();
+    }
+
+    function handleCredTypeChange(rowId) {
+      const row = document.getElementById(rowId);
+      if (!row) return;
+      const type = row.querySelector('.cred-type').value;
+      const staffPresetSelect = row.querySelector('.cred-staff-preset');
+      const nameInput = row.querySelector('.cred-name');
+
+      if (type === "Staff Member") {
+        staffPresetSelect.classList.remove('hidden');
+        if (staffPresetSelect.value && staffPresetSelect.value !== "CUSTOM") {
+          nameInput.value = staffPresetSelect.value;
+          nameInput.classList.add('hidden');
+        } else {
+          nameInput.classList.remove('hidden');
+        }
+      } else {
+        staffPresetSelect.classList.add('hidden');
+        nameInput.classList.remove('hidden');
+      }
+    }
+
+    function handleStaffPresetChange(rowId, prefix) {
+      const row = document.getElementById(rowId);
+      if (!row) return;
+      const staffPresetSelect = row.querySelector(`.${prefix}-staff-preset`);
+      const nameInput = row.querySelector(`.${prefix}-name`);
+
+      if (staffPresetSelect.value === "CUSTOM") {
+        nameInput.value = '';
+        nameInput.classList.remove('hidden');
+        nameInput.focus();
+      } else if (staffPresetSelect.value) {
+        nameInput.value = staffPresetSelect.value;
+        nameInput.classList.add('hidden');
+      } else {
+        nameInput.value = '';
+        nameInput.classList.remove('hidden');
+      }
+    }
+
+    function removeCreditRow(rowId) {
+      const row = document.getElementById(rowId);
+      if (row) {
+        row.remove();
+        updateCreditTotal();
+      }
+    }
+
+    function updateCreditTotal() {
+      let total = 0;
+      document.querySelectorAll('.credit-row').forEach(row => {
+        const amt = parseFloat(row.querySelector('.cred-amount')?.value) || 0;
+        total += amt;
+      });
+      document.getElementById('cashCredit').value = total;
+      setSafeText('cashCreditTotalDisplay', formatINR(total));
+      calculate();
+    }
+
+    function getCreditItemsData() {
+      const items = [];
+      document.querySelectorAll('.credit-row').forEach(row => {
+        const type = row.querySelector('.cred-type')?.value || '';
+        const name = row.querySelector('.cred-name')?.value || '';
+        const amount = parseFloat(row.querySelector('.cred-amount')?.value) || 0;
+        if (name || amount > 0) {
+          items.push({ type, name, amount });
+        }
+      });
+      return items;
+    }
+
+    function setCreditItemsData(items) {
+      const container = document.getElementById('creditRowsContainer');
+      container.innerHTML = '';
+      if (items && Array.isArray(items) && items.length > 0) {
+        items.forEach(item => addCreditRow(item.type, item.name, item.amount));
+      } else {
+        addCreditRow();
+      }
+      updateCreditTotal();
+    }
+
+    function addCollectionRow(type = "Regular Customer", name = "", amount = "") {
+      const container = document.getElementById('collectionRowsContainer');
+      const rowId = 'coll_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4);
+
+      const row = document.createElement('div');
+      row.id = rowId;
+      row.className = "collection-row bg-white p-2 rounded-lg border border-emerald-200 space-y-1.5 text-xs shadow-sm";
+
+      let optionsHTML = '';
+      CREDIT_COLLECTION_TYPES.forEach(t => {
+        const selected = t === type ? 'selected' : '';
+        optionsHTML += `<option value="${t}" ${selected}>${t}</option>`;
+      });
+
+      const showStaffSelect = type === "Staff Member";
+      let staffSelectOptions = '<option value="">-- Select Staff --</option>';
+      STAFF_PRESET_NAMES.forEach(sName => {
+        const sel = sName === name ? 'selected' : '';
+        staffSelectOptions += `<option value="${sName}" ${sel}>${sName}</option>`;
+      });
+      staffSelectOptions += `<option value="CUSTOM" ${(!STAFF_PRESET_NAMES.includes(name) && name) ? 'selected' : ''}>Other / Custom</option>`;
+
+      row.innerHTML = `
+        <div class="flex items-center space-x-2">
+          <select onchange="handleCollTypeChange('${rowId}')" class="coll-type bg-slate-50 border border-slate-300 rounded-md p-1.5 text-slate-900 w-[30%] focus:ring-1 focus:ring-emerald-500 focus:outline-none">
+            ${optionsHTML}
+          </select>
+          <select onchange="handleStaffPresetChange('${rowId}', 'coll')" class="coll-staff-preset ${showStaffSelect ? '' : 'hidden'} bg-slate-50 border border-emerald-300 rounded-md p-1.5 text-emerald-900 font-semibold w-[40%] focus:ring-1 focus:ring-emerald-500 focus:outline-none">
+            ${staffSelectOptions}
+          </select>
+          <input type="text" value="${name}" class="coll-name ${(showStaffSelect && STAFF_PRESET_NAMES.includes(name)) ? 'hidden' : ''} bg-slate-50 border border-slate-300 rounded-md px-2 py-1.5 text-slate-900 w-[40%] placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-emerald-500" placeholder="Person / Account Name">
+          <div class="relative w-[60%]">
+            <span class="absolute inset-y-0 left-0 pl-2 flex items-center text-slate-400 font-semibold text-[10px]">₹</span>
+            <input type="number" min="0" value="${amount}" oninput="updateCollectionTotal()" class="coll-amount w-full bg-slate-50 border border-slate-300 rounded-md pl-5 pr-2 py-1.5 text-emerald-700 font-bold focus:ring-1 focus:ring-emerald-500 focus:outline-none" placeholder="0">
+          </div>
+          <button type="button" onclick="removeCollectionRow('${rowId}')" class="text-slate-400 hover:text-emerald-600 p-1 transition">
+            <i class="fa-solid fa-xmark"></i>
+          </button>
+        </div>
+      `;
+
+      container.appendChild(row);
+      updateCollectionTotal();
+    }
+
+    function handleCollTypeChange(rowId) {
+      const row = document.getElementById(rowId);
+      if (!row) return;
+      const type = row.querySelector('.coll-type').value;
+      const staffPresetSelect = row.querySelector('.coll-staff-preset');
+      const nameInput = row.querySelector('.coll-name');
+
+      if (type === "Staff Member") {
+        staffPresetSelect.classList.remove('hidden');
+        if (staffPresetSelect.value && staffPresetSelect.value !== "CUSTOM") {
+          nameInput.value = staffPresetSelect.value;
+          nameInput.classList.add('hidden');
+        } else {
+          nameInput.classList.remove('hidden');
+        }
+      } else {
+        staffPresetSelect.classList.add('hidden');
+        nameInput.classList.remove('hidden');
+      }
+    }
+
+    function removeCollectionRow(rowId) {
+      const row = document.getElementById(rowId);
+      if (row) {
+        row.remove();
+        updateCollectionTotal();
+      }
+    }
+
+    function updateCollectionTotal() {
+      let total = 0;
+      document.querySelectorAll('.collection-row').forEach(row => {
+        const amt = parseFloat(row.querySelector('.coll-amount')?.value) || 0;
+        total += amt;
+      });
+      document.getElementById('cashCollection').value = total;
+      setSafeText('cashCollectionTotalDisplay', formatINR(total));
+      calculate();
+    }
+
+    function getCollectionItemsData() {
+      const items = [];
+      document.querySelectorAll('.collection-row').forEach(row => {
+        const type = row.querySelector('.coll-type')?.value || '';
+        const name = row.querySelector('.coll-name')?.value || '';
+        const amount = parseFloat(row.querySelector('.coll-amount')?.value) || 0;
+        if (name || amount > 0) {
+          items.push({ type, name, amount });
+        }
+      });
+      return items;
+    }
+
+    function setCollectionItemsData(items) {
+      const container = document.getElementById('collectionRowsContainer');
+      container.innerHTML = '';
+      if (items && Array.isArray(items) && items.length > 0) {
+        items.forEach(item => addCollectionRow(item.type, item.name, item.amount));
+      } else {
+        addCollectionRow();
+      }
+      updateCollectionTotal();
+    }
+
+    const EXPENSE_CATEGORIES = [
+      "Chicken",
+      "Pork",
+      "Egg",
+      "Paneer",
+      "Grocery",
+      "Sabji",
+      "Water Bottle",
+      "Water Can",
+      "Water Tank",
+      "Cylinder",
+      "Staff Advance",
+      "Staff Snacks",
+      "Misc",
+      "Maintenance",
+      "Electricity",
+      "Internet",
+      "Polybag/Packing",
+      "Packing Box",
+      "Soda+Cold Drinks"
+    ];
+
+    function addExpenseRow(category = "", amount = "", staffName = "") {
+      const container = document.getElementById('expenseRowsContainer');
+      const rowId = 'exp_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4);
+
+      const row = document.createElement('div');
+      row.id = rowId;
+      row.className = "expense-row bg-white p-2 rounded-lg border border-slate-200 space-y-1.5 text-xs shadow-sm";
+
+      let optionsHTML = '<option value="">-- Select Category --</option>';
+      EXPENSE_CATEGORIES.forEach(cat => {
+        const selected = cat === category ? 'selected' : '';
+        optionsHTML += `<option value="${cat}" ${selected}>${cat}</option>`;
+      });
+
+      const showStaff = category === "Staff Advance" ? "" : "hidden";
+
+      row.innerHTML = `
+        <div class="flex items-center space-x-2">
+          <select onchange="handleExpenseCatChange('${rowId}')" class="exp-cat bg-slate-50 border border-slate-300 rounded-md p-1.5 text-slate-900 flex-1 focus:ring-1 focus:ring-rose-500 focus:outline-none">
+            ${optionsHTML}
+          </select>
+          <div class="relative w-24">
+            <span class="absolute inset-y-0 left-0 pl-2 flex items-center text-slate-400 font-semibold text-[10px]">₹</span>
+            <input type="number" min="0" value="${amount}" oninput="updateExpensesTotal()" class="exp-amount w-full bg-slate-50 border border-slate-300 rounded-md pl-5 pr-2 py-1.5 text-rose-700 font-semibold focus:ring-1 focus:ring-rose-500 focus:outline-none" placeholder="0">
+          </div>
+          <button type="button" onclick="removeExpenseRow('${rowId}')" class="text-slate-400 hover:text-rose-600 p-1 transition" title="Remove Item">
+            <i class="fa-solid fa-xmark"></i>
+          </button>
+        </div>
+        <div class="exp-staff-container ${showStaff}">
+          <input type="text" value="${staffName}" class="exp-staff-name w-full bg-slate-50 border border-amber-300 rounded-md px-2 py-1 text-amber-800 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-amber-500 text-[11px]" placeholder="Staff Member Name (e.g. Rahul)">
+        </div>
+      `;
+
+      container.appendChild(row);
+      updateExpensesTotal();
+    }
+
+    function handleExpenseCatChange(rowId) {
+      const row = document.getElementById(rowId);
+      if (!row) return;
+      const cat = row.querySelector('.exp-cat').value;
+      const staffContainer = row.querySelector('.exp-staff-container');
+      if (cat === "Staff Advance") {
+        staffContainer.classList.remove('hidden');
+      } else {
+        staffContainer.classList.add('hidden');
+        row.querySelector('.exp-staff-name').value = '';
+      }
+      updateExpensesTotal();
+    }
+
+    function removeExpenseRow(rowId) {
+      const row = document.getElementById(rowId);
+      if (row) {
+        row.remove();
+        updateExpensesTotal();
+      }
+    }
+
+    function updateExpensesTotal() {
+      let total = 0;
+      document.querySelectorAll('.expense-row').forEach(row => {
+        const amt = parseFloat(row.querySelector('.exp-amount')?.value) || 0;
+        total += amt;
+      });
+      document.getElementById('dailyExpenses').value = total;
+      setSafeText('dailyExpensesTotalDisplay', formatINR(total));
+      calculate();
+    }
+
+    function getExpenseItemsData() {
+      const items = [];
+      document.querySelectorAll('.expense-row').forEach(row => {
+        const category = row.querySelector('.exp-cat')?.value || '';
+        const amount = parseFloat(row.querySelector('.exp-amount')?.value) || 0;
+        const staffName = row.querySelector('.exp-staff-name')?.value || '';
+        if (category || amount > 0) {
+          items.push({ category, amount, staffName });
+        }
+      });
+      return items;
+    }
+
+    function setExpenseItemsData(items) {
+      const container = document.getElementById('expenseRowsContainer');
+      container.innerHTML = '';
+      if (items && Array.isArray(items) && items.length > 0) {
+        items.forEach(item => {
+          addExpenseRow(item.category, item.amount, item.staffName);
+        });
+      } else {
+        addExpenseRow();
+      }
+      updateExpensesTotal();
+    }
+
+    const formatINR = (val) => {
+      const num = parseFloat(val) || 0;
+      return new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(num);
+    };
+
+    const getVal = (id) => {
+      const el = document.getElementById(id);
+      return el ? (parseInt(el.value) || 0) : 0;
+    };
+
+    const setSafeText = (id, value) => {
+      const el = document.getElementById(id);
+      if (el) el.innerText = value;
+    };
+
+    function calculateDenominations() {
+      const c1 = getVal('coin1') * 1;
+      const c2 = getVal('coin2') * 2;
+      const c5 = getVal('coin5') * 5;
+      const c10 = getVal('coin10') * 10;
+      const c20 = getVal('coin20') * 20;
+
+      const n5 = getVal('note5') * 5;
+      const n10 = getVal('note10') * 10;
+      const n20 = getVal('note20') * 20;
+      const n50 = getVal('note50') * 50;
+      const n100 = getVal('note100') * 100;
+      const n200 = getVal('note200') * 200;
+      const n500 = getVal('note500') * 500;
+
+      setSafeText('sub1', formatINR(c1));
+      setSafeText('sub2', formatINR(c2));
+      setSafeText('sub5', formatINR(c5));
+      setSafeText('sub10', formatINR(c10));
+      setSafeText('sub20', formatINR(c20));
+
+      setSafeText('subNote5', formatINR(n5));
+      setSafeText('subNote10', formatINR(n10));
+      setSafeText('subNote20', formatINR(n20));
+      setSafeText('subNote50', formatINR(n50));
+      setSafeText('subNote100', formatINR(n100));
+      setSafeText('subNote200', formatINR(n200));
+      setSafeText('subNote500', formatINR(n500));
+
+      const coinsSum = c1 + c2 + c5 + c10 + c20;
+      const notesSum = n5 + n10 + n20 + n50 + n100 + n200 + n500;
+      const totalDenom = coinsSum + notesSum;
+      const highNotesSum = n100 + n200 + n500;
+
+      const cashTaken = parseFloat(document.getElementById('cashTaken')?.value) || 0;
+      const physicalStock = totalDenom - cashTaken;
+
+      setSafeText('coinsSubtotal', formatINR(coinsSum));
+      setSafeText('notesSubtotal', formatINR(notesSum));
+      setSafeText('totalDenomDisplay', formatINR(totalDenom));
+      setSafeText('highNotesDenomDisplay', formatINR(highNotesSum));
+      setSafeText('physicalStockDisplay', formatINR(physicalStock));
+
+      return totalDenom;
+    }
+
+    function clearDenominations() {
+      document.querySelectorAll('.denom-input').forEach(i => i.value = '');
+      calculateDenominations();
+      calculate();
+    }
+
+    document.querySelectorAll('.denom-input').forEach(input => {
+      input.addEventListener('input', () => {
+        calculateDenominations();
+        calculate();
+      });
+    });
+
+    function calculate() {
+      if (isCalculating) return;
+      isCalculating = true;
+
+      const liquor = parseFloat(document.getElementById('liquorSale').value) || 0;
+      const food = parseFloat(document.getElementById('foodSale').value) || 0;
+      const foodCart = parseFloat(document.getElementById('foodCartSale').value) || 0;
+      const whiskeySeat = parseFloat(document.getElementById('whiskeySeating').value) || 0;
+      const beerSeat = parseFloat(document.getElementById('beerSeating').value) || 0;
+      const cabin = parseFloat(document.getElementById('cabinCharge').value) || 0;
+      const beverage = parseFloat(document.getElementById('beverageCharge').value) || 0;
+      const discount = parseFloat(document.getElementById('discountGiven').value) || 0;
+
+      const upi1 = parseFloat(document.getElementById('upi1').value) || 0;
+      const upi2 = parseFloat(document.getElementById('upi2').value) || 0;
+      const upi3 = parseFloat(document.getElementById('upi3').value) || 0;
+      const upiSwipe = parseFloat(document.getElementById('upiSwipe').value) || 0;
+      const credit = parseFloat(document.getElementById('cashCredit').value) || 0;
+      const collection = parseFloat(document.getElementById('cashCollection').value) || 0;
+      const expenses = parseFloat(document.getElementById('dailyExpenses').value) || 0;
+      const cashTaken = parseFloat(document.getElementById('cashTaken').value) || 0;
+      const opening = parseFloat(document.getElementById('openingBalance').value) || 0;
+
+      const grossSales = liquor + food + foodCart + whiskeySeat + beerSeat + cabin + beverage;
+      const actualSales = grossSales - discount;
+      const totalUPI = upi1 + upi2 + upi3 + upiSwipe;
+      const nonCashOutflowSum = totalUPI + credit + expenses + cashTaken;
+
+      const netCashIn = actualSales - totalUPI - credit + collection;
+      const formulaNetCash = (collection + expenses) - opening;
+
+      const totalDenom = calculateDenominations();
+      const physicalStock = totalDenom - cashTaken;
+
+      const closingInput = document.getElementById('closingBalance');
+      if (closingInput) {
+        closingInput.value = physicalStock >= 0 ? physicalStock : 0;
+      }
+      const closing = parseFloat(closingInput?.value) || 0;
+
+      const expectedDrawer = opening + netCashIn - expenses - cashTaken;
+      const surplusDeficit = closing - expectedDrawer;
+
+      setSafeText('subtotalGrossDisplay', formatINR(grossSales));
+      setSafeText('upiSubtotalDisplay', `Total: ${formatINR(totalUPI)}`);
+      setSafeText('nonCashSubtotalDisplay', formatINR(nonCashOutflowSum));
+
+      setSafeText('cardTotalGross', formatINR(grossSales));
+      setSafeText('cardActualSales', formatINR(actualSales));
+      setSafeText('cardTotalUPI', formatINR(totalUPI));
+      setSafeText('cardCashSales', formatINR(netCashIn));
+      setSafeText('cardPhysicalStock', formatINR(physicalStock));
+      setSafeText('cardDrawerBalance', formatINR(expectedDrawer));
+      setSafeText('physicalStockDisplay', formatINR(physicalStock));
+
+      setSafeText('summaryGross', formatINR(grossSales));
+      setSafeText('summaryDiscount', `-${formatINR(discount)}`);
+      setSafeText('summaryActualSales', formatINR(actualSales));
+      setSafeText('summaryUPI', `-${formatINR(totalUPI)}`);
+      setSafeText('summaryCredit', `-${formatINR(credit)}`);
+      setSafeText('summaryCollections', `+${formatINR(collection)}`);
+      setSafeText('summaryNetCashIn', formatINR(netCashIn));
+      setSafeText('summaryFormulaNetCash', formatINR(formulaNetCash));
+      setSafeText('summaryOpening', `+${formatINR(opening)}`);
+      setSafeText('summaryExpenses', `-${formatINR(expenses)}`);
+      setSafeText('summaryCashTaken', `-${formatINR(cashTaken)}`);
+      setSafeText('summaryPhysicalStock', formatINR(physicalStock));
+      setSafeText('summaryExpectedDrawer', formatINR(expectedDrawer));
+
+      const cardSD = document.getElementById('cardSurplusDeficit');
+      if (cardSD) {
+        cardSD.innerText = formatINR(surplusDeficit);
+        cardSD.className = surplusDeficit < 0
+          ? 'text-xl font-black text-rose-600 mt-1 tracking-tight'
+          : (surplusDeficit > 0 ? 'text-xl font-black text-emerald-600 mt-1 tracking-tight' : 'text-xl font-black text-slate-800 mt-1 tracking-tight');
+      }
+
+      const sdSummary = document.getElementById('summarySurplusDeficit');
+      if (sdSummary) {
+        sdSummary.innerText = formatINR(surplusDeficit);
+        sdSummary.className = surplusDeficit < 0 ? 'text-rose-600 font-bold' : (surplusDeficit > 0 ? 'text-emerald-600 font-bold' : 'text-slate-800 font-bold');
+      }
+
+      isCalculating = false;
+    }
+
+    document.querySelectorAll('.calc-input').forEach(input => {
+      input.addEventListener('input', calculate);
+    });
+
+    function autoPopulateOpeningBalance() {
+      const records = getRecords();
+      if (records.length > 0 && !document.getElementById('editingRecordId').value) {
+        const latestRecord = records[0];
+        document.getElementById('openingBalance').value = latestRecord.closing || 0;
+      }
+    }
+
+    function previewBeforeSave() {
+      const date = document.getElementById('trackerDate').value;
+      if (!date) return showToast('Please select a valid date.', 'error');
+
+      const liquor = parseFloat(document.getElementById('liquorSale').value) || 0;
+      const food = parseFloat(document.getElementById('foodSale').value) || 0;
+      const foodCart = parseFloat(document.getElementById('foodCartSale').value) || 0;
+      const whiskeySeat = parseFloat(document.getElementById('whiskeySeating').value) || 0;
+      const beerSeat = parseFloat(document.getElementById('beerSeating').value) || 0;
+      const cabin = parseFloat(document.getElementById('cabinCharge').value) || 0;
+      const beverage = parseFloat(document.getElementById('beverageCharge').value) || 0;
+      const discount = parseFloat(document.getElementById('discountGiven').value) || 0;
+
+      const upi1 = parseFloat(document.getElementById('upi1').value) || 0;
+      const upi2 = parseFloat(document.getElementById('upi2').value) || 0;
+      const upi3 = parseFloat(document.getElementById('upi3').value) || 0;
+      const upiSwipe = parseFloat(document.getElementById('upiSwipe').value) || 0;
+      const credit = parseFloat(document.getElementById('cashCredit').value) || 0;
+      const collection = parseFloat(document.getElementById('cashCollection').value) || 0;
+      const expenses = parseFloat(document.getElementById('dailyExpenses').value) || 0;
+      const cashTaken = parseFloat(document.getElementById('cashTaken').value) || 0;
+      const opening = parseFloat(document.getElementById('openingBalance').value) || 0;
+      const closing = parseFloat(document.getElementById('closingBalance').value) || 0;
+
+      const gross = liquor + food + foodCart + whiskeySeat + beerSeat + cabin + beverage;
+      const actual = gross - discount;
+      const upiTotal = upi1 + upi2 + upi3 + upiSwipe;
+      const creditItems = getCreditItemsData();
+      const collectionItems = getCollectionItemsData();
+      const cashTakenItems = getCashTakenItemsData();
+
+      const totalDenom = calculateDenominations();
+      const physicalStock = totalDenom - cashTaken;
+      const netCashCollectionPreview = totalDenom + expenses - opening;
+
+      const expectedDrawer = opening + (actual - upiTotal - credit + collection) - expenses - cashTaken;
+      const diff = closing - expectedDrawer;
+
+      const cashTakenBreakdownHTML = cashTakenItems.length > 0
+        ? cashTakenItems.map(ct => `
+            <div class="flex justify-between text-[11px] bg-indigo-50 text-indigo-900 px-2 py-1 rounded border border-indigo-200">
+              <span><strong>${ct.displayName}</strong> → ${ct.purpose}${ct.remarks ? ` (${ct.remarks})` : ''}</span>
+              <span class="font-bold">${formatINR(ct.amount)}</span>
+            </div>
+          `).join('')
+        : `<div class="text-[11px] text-slate-400">No cash taken recorded.</div>`;
+
+      document.getElementById('modalTitle').innerText = "Pre-Save Verification Preview";
+      document.getElementById('modalDate').innerText = `Date: ${date}`;
+
+      const modalBody = document.getElementById('modalBody');
+      modalBody.innerHTML = `
+        <div class="bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-1.5">
+          <p class="text-amber-700 font-bold border-b border-slate-200 pb-1 mb-2">Sales & Gross Breakdown</p>
+          <div class="flex justify-between"><span>Gross Revenue:</span> <span class="font-bold text-slate-900">${formatINR(gross)}</span></div>
+          <div class="flex justify-between text-rose-600"><span>Discount:</span> <span>-${formatINR(discount)}</span></div>
+          <div class="flex justify-between border-t border-slate-200 pt-1 font-bold text-emerald-700"><span>Actual Sales:</span> <span>${formatINR(actual)}</span></div>
+        </div>
+
+        <div class="bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-1.5">
+          <p class="text-blue-700 font-bold border-b border-slate-200 pb-1 mb-2">Digital & Outflows</p>
+          <div class="flex justify-between"><span>Total UPI (4 Channels):</span> <span class="font-bold text-blue-700">${formatINR(upiTotal)}</span></div>
+          <div class="flex justify-between text-amber-700"><span>Cash Credit (${creditItems.length} entries):</span> <span>${formatINR(credit)}</span></div>
+          <div class="flex justify-between text-emerald-700"><span>Cash Collection (${collectionItems.length} entries):</span> <span>${formatINR(collection)}</span></div>
+          <div class="flex justify-between text-rose-600 border-t border-slate-200 pt-1"><span>Daily Expenses:</span> <span>-${formatINR(expenses)}</span></div>
+        </div>
+
+        <div class="bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-1.5 sm:col-span-2">
+          <p class="text-emerald-700 font-bold border-b border-slate-200 pb-1 mb-2">Reconciliation & Net Cash Formula</p>
+          <div class="grid grid-cols-2 gap-x-4 gap-y-1">
+            <div class="flex justify-between"><span>Total Denomination Count:</span> <span class="font-bold text-emerald-700">${formatINR(totalDenom)}</span></div>
+            <div class="flex justify-between"><span>Daily Expenses Paid:</span> <span class="font-semibold text-rose-600">+${formatINR(expenses)}</span></div>
+            <div class="flex justify-between"><span>Opening Cash Balance:</span> <span class="font-semibold text-slate-700">-${formatINR(opening)}</span></div>
+            <div class="flex justify-between text-cyan-800 font-extrabold bg-cyan-50 p-1 rounded border border-cyan-200 col-span-2 my-1">
+              <span>(=) Net Cash Collection (Denom + Exp - Open):</span> 
+              <span>${formatINR(netCashCollectionPreview)}</span>
+            </div>
+            <div class="flex justify-between"><span>Cash Taken by Owner:</span> <span class="font-semibold text-indigo-700">-${formatINR(cashTaken)}</span></div>
+            <div class="flex justify-between"><span>Physical Stock (Denom - Taken):</span> <span class="font-bold text-purple-700">${formatINR(physicalStock)}</span></div>
+            <div class="col-span-2 space-y-1 my-1">${cashTakenBreakdownHTML}</div>
+            <div class="flex justify-between font-bold col-span-2 border-t border-slate-200 pt-1 text-sm">
+              <span>Surplus / Deficit:</span> 
+              <span class="${diff < 0 ? 'text-rose-600' : (diff > 0 ? 'text-emerald-600' : 'text-slate-800')}">${formatINR(diff)}</span>
+            </div>
+          </div>
+        </div>
+      `;
+
+      const modalFooter = document.getElementById('modalFooter');
+      modalFooter.innerHTML = `
+        <button onclick="closeModal()" class="bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs px-4 py-2 rounded-lg transition font-semibold">
+          <i class="fa-solid fa-pen-to-square mr-1"></i> Edit Entry
+        </button>
+        <button type="button" onclick="saveRecordFromModal()" class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs px-5 py-2 rounded-lg transition font-bold shadow">
+          <i class="fa-solid fa-check mr-1"></i> OK & Save Record
+        </button>
+      `;
+
+      document.getElementById('detailModal').classList.remove('hidden');
+    }
+
+    function saveRecordFromModal() {
+      saveRecord();
+    }
+
+    function loadHistory() {
+      const records = getRecords(true);
+      renderTable(records);
+    }
+
+    function renderTable(records) {
+      const tbody = document.getElementById('logTableBody');
+      if (!tbody) return;
+      tbody.innerHTML = '';
+
+      const nonStaffLedger = {};
+      (records || []).forEach(rec => {
+        if (Array.isArray(rec.creditItems)) {
+          rec.creditItems.forEach(c => {
+            if (c.type !== 'Staff Member') {
+              const pName = (c.name || '').trim();
+              if (!pName) return;
+              const key = pName.toLowerCase();
+              if (!nonStaffLedger[key]) {
+                nonStaffLedger[key] = { displayName: pName, type: c.type || 'Regular Customer', credit: 0, collection: 0 };
+              }
+              nonStaffLedger[key].credit += parseFloat(c.amount) || 0;
+            }
+          });
+        }
+        if (Array.isArray(rec.collectionItems)) {
+          rec.collectionItems.forEach(c => {
+            if (c.type !== 'Staff Member') {
+              const pName = (c.name || '').trim();
+              if (!pName) return;
+              const key = pName.toLowerCase();
+              if (!nonStaffLedger[key]) {
+                nonStaffLedger[key] = { displayName: pName, type: c.type || 'Regular Customer', credit: 0, collection: 0 };
+              }
+              nonStaffLedger[key].collection += parseFloat(c.amount) || 0;
+            }
+          });
+        }
+      });
+
+      const activePendingMap = {};
+      let grandPendingNonStaff = 0;
+      Object.keys(nonStaffLedger).forEach(key => {
+        const entry = nonStaffLedger[key];
+        const pending = entry.credit - entry.collection;
+        if (pending > 0) {
+          activePendingMap[key] = { ...entry, pending };
+          grandPendingNonStaff += pending;
+        }
+      });
+
+      const banner = document.getElementById('pendingNonStaffCreditBanner');
+      const namesListEl = document.getElementById('pendingNonStaffNamesList');
+      const totalAmtEl = document.getElementById('pendingNonStaffTotalAmount');
+      const activeKeys = Object.keys(activePendingMap);
+      if (banner && namesListEl && totalAmtEl) {
+        if (activeKeys.length > 0) {
+          banner.classList.remove('hidden');
+          namesListEl.innerHTML = activeKeys.map(k => {
+            const item = activePendingMap[k];
+            return `<span class="bg-white text-rose-700 border border-rose-300 px-2 py-0.5 rounded-full font-bold text-[11px] shadow-xs">${item.displayName}: ${formatINR(item.pending)}</span>`;
+          }).join('');
+          totalAmtEl.innerText = formatINR(grandPendingNonStaff);
+        } else {
+          banner.classList.add('hidden');
+          namesListEl.innerHTML = '';
+        }
+      }
+
+      if (!records || records.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="29" class="p-4 text-center text-slate-400">No saved sales entries found.</td></tr>`;
+        return;
+      }
+
+      const fragment = document.createDocumentFragment();
+      records.forEach(r => {
+        const tr = document.createElement('tr');
+        tr.className = "hover:bg-slate-50 transition";
+
+        const formulaNet = r.formulaNetCash !== undefined ? r.formulaNetCash : ((r.collection + r.expenses) - r.opening);
+        const highNotes = r.highNotesSum !== undefined ? r.highNotesSum : (((r.notes?.n100 || 0)*100) + ((r.notes?.n200 || 0)*200) + ((r.notes?.n500 || 0)*500));
+        const upiSwipeVal = r.upiSwipe || 0;
+        const totalDenomVal = r.totalDenom !== undefined ? r.totalDenom : 0;
+        const physicalStockVal = r.physicalStock !== undefined ? r.physicalStock : (totalDenomVal - r.cashTaken);
+        const cWeight = parseFloat(r.chickenWeight) || 0;
+        const cPrice = parseFloat(r.chickenPrice) || 0;
+        const chickenCellHTML = (cWeight > 0 || cPrice > 0)
+          ? `<span class="font-bold text-orange-800">${cWeight} kg</span> <span class="text-slate-400">/</span> <span class="font-bold text-orange-700">${formatINR(cPrice)}</span>`
+          : `<span class="text-slate-400">-</span>`;
+
+        const rowPendingNonStaff = [];
+        if (Array.isArray(r.creditItems)) {
+          r.creditItems.forEach(c => {
+            if (c.type !== 'Staff Member') {
+              const pName = (c.name || '').trim();
+              const key = pName.toLowerCase();
+              if (pName && activePendingMap[key]) {
+                rowPendingNonStaff.push(`${pName} (${formatINR(activePendingMap[key].pending)})`);
+              }
+            }
+          });
+        }
+        const uniqueRowPending = [...new Set(rowPendingNonStaff)];
+        const pendingCreditCellHTML = uniqueRowPending.length > 0
+          ? `<span class="inline-block bg-rose-100 text-rose-700 border border-rose-300 px-2 py-0.5 rounded-md font-bold text-[11px]">${uniqueRowPending.join(', ')}</span>`
+          : `<span class="text-slate-400 text-[11px]">-</span>`;
+
+        const ctItems = Array.isArray(r.cashTakenItems) ? r.cashTakenItems : [];
+        const ctDetailsBadge = ctItems.length > 0
+          ? `<div class="mt-1 space-y-0.5">${ctItems.map(ct => `<span class="blink-cash-taken inline-block bg-indigo-100 text-indigo-800 border border-indigo-300 px-1.5 py-0.5 rounded text-[10px] font-bold">${ct.displayName || ct.owner} • ${ct.purpose}${ct.remarks ? ` (${ct.remarks})` : ''}: ${formatINR(ct.amount)}</span>`).join('<br>')}</div>`
+          : '';
+
+        tr.innerHTML = `
+          <td class="p-3 font-semibold text-slate-800 sticky left-0 bg-white border-r border-slate-200">${r.date}</td>
+          <td class="p-3">${formatINR(r.liquor)}</td>
+          <td class="p-3">${formatINR(r.food)}</td>
+          <td class="p-3">${formatINR(r.foodCart)}</td>
+          <td class="p-3">${formatINR(r.whiskeySeat)}</td>
+          <td class="p-3">${formatINR(r.beerSeat)}</td>
+          <td class="p-3">${formatINR(r.cabin)}</td>
+          <td class="p-3">${formatINR(r.beverage)}</td>
+          <td class="p-3 text-rose-600">-${formatINR(r.discount)}</td>
+          <td class="p-3 font-bold text-slate-900">${formatINR(r.gross)}</td>
+          <td class="p-3 font-bold text-emerald-700">${formatINR(r.actual)}</td>
+          <td class="p-3">${formatINR(r.upi1)}</td>
+          <td class="p-3">${formatINR(r.upi2)}</td>
+          <td class="p-3">${formatINR(r.upi3)}</td>
+          <td class="p-3 font-bold text-blue-600">${formatINR(upiSwipeVal)}</td>
+          <td class="p-3 text-amber-700">${formatINR(r.credit)}</td>
+          <td class="p-3 bg-rose-50/70 text-rose-700 border-x border-rose-100">${pendingCreditCellHTML}</td>
+          <td class="p-3 text-emerald-700">${formatINR(r.collection)}</td>
+          <td class="p-3 font-bold text-cyan-700">${formatINR(formulaNet)}</td>
+          <td class="p-3 font-bold text-amber-700">${formatINR(highNotes)}</td>
+          <td class="p-3 text-rose-600">-${formatINR(r.expenses)}</td>
+          <td class="p-3 bg-orange-50/60 border-x border-orange-100 whitespace-nowrap">${chickenCellHTML}</td>
+          <td class="p-3 text-indigo-700 font-bold">-${formatINR(r.cashTaken)}${ctDetailsBadge}</td>
+          <td class="p-3 font-bold text-purple-700">${formatINR(physicalStockVal)}</td>
+          <td class="p-3">${formatINR(r.opening)}</td>
+          <td class="p-3 font-bold text-emerald-700">${formatINR(r.closing)}</td>
+          <td class="p-3 font-bold text-cyan-700">${formatINR(r.expectedDrawer)}</td>
+          <td class="p-3 font-bold ${r.diff < 0 ? 'text-rose-600' : (r.diff > 0 ? 'text-emerald-600' : 'text-slate-600')}">${formatINR(r.diff)}</td>
+          <td class="p-3 sticky right-0 bg-white border-l border-slate-200 text-center">
+            <div class="flex items-center justify-center space-x-1.5">
+              <button onclick="viewDetail('${r.id}')" class="text-blue-600 hover:text-blue-800 p-1 transition" title="View Full Breakdown">
+                <i class="fa-solid fa-eye"></i>
+              </button>
+              <button onclick="editRecord('${r.id}')" class="text-amber-600 hover:text-amber-800 p-1 transition" title="Edit Entry">
+                <i class="fa-solid fa-pen-to-square"></i>
+              </button>
+              <button onclick="deleteRecord('${r.id}')" class="text-rose-600 hover:text-rose-800 p-1 transition" title="Delete Entry">
+                <i class="fa-solid fa-trash"></i>
+              </button>
+            </div>
+          </td>
+        `;
+        fragment.appendChild(tr);
+      });
+      tbody.appendChild(fragment);
+    }
+
+    function viewDetail(id) {
+      const records = getRecords();
+      const r = records.find(item => item.id === id);
+      if (!r) return;
+
+      const formulaNet = r.formulaNetCash !== undefined ? r.formulaNetCash : ((r.collection + r.expenses) - r.opening);
+      const physicalStockVal = r.physicalStock !== undefined ? r.physicalStock : 0;
+      const ctItems = Array.isArray(r.cashTakenItems) ? r.cashTakenItems : [];
+      const ctDetailRows = ctItems.length > 0
+        ? ctItems.map(ct => `<div class="flex justify-between text-[11px] bg-indigo-50 text-indigo-900 px-2 py-1 rounded border border-indigo-200"><span><strong>${ct.displayName || ct.owner}</strong> → ${ct.purpose}${ct.remarks ? ` (${ct.remarks})` : ''}</span><span class="font-bold">${formatINR(ct.amount)}</span></div>`).join('')
+        : '';
+
+      document.getElementById('modalTitle').innerText = "Shift Sales & Audit Detail";
+      document.getElementById('modalDate').innerText = `Date: ${r.date}`;
+
+      const modalBody = document.getElementById('modalBody');
+      modalBody.innerHTML = `
+        <div class="bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-1.5">
+          <p class="text-amber-700 font-bold border-b border-slate-200 pb-1 mb-2">Revenue Summary</p>
+          <div class="flex justify-between"><span>Liquor Sale:</span> <span class="font-semibold">${formatINR(r.liquor)}</span></div>
+          <div class="flex justify-between"><span>Food Sale:</span> <span class="font-semibold">${formatINR(r.food)}</span></div>
+          <div class="flex justify-between"><span>Food Cart:</span> <span class="font-semibold">${formatINR(r.foodCart)}</span></div>
+          <div class="flex justify-between"><span>Whiskey Seating:</span> <span class="font-semibold">${formatINR(r.whiskeySeat)}</span></div>
+          <div class="flex justify-between"><span>Beer Seating:</span> <span class="font-semibold">${formatINR(r.beerSeat)}</span></div>
+          <div class="flex justify-between"><span>Cabin Charges:</span> <span class="font-semibold">${formatINR(r.cabin)}</span></div>
+          <div class="flex justify-between"><span>Beverages:</span> <span class="font-semibold">${formatINR(r.beverage)}</span></div>
+          <div class="flex justify-between text-rose-600"><span>Discount:</span> <span>-${formatINR(r.discount)}</span></div>
+          <div class="flex justify-between border-t border-slate-200 pt-1 font-bold text-emerald-700"><span>Actual Sales:</span> <span>${formatINR(r.actual)}</span></div>
+        </div>
+
+        <div class="bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-1.5">
+          <p class="text-blue-700 font-bold border-b border-slate-200 pb-1 mb-2">Digital & Collections</p>
+          <div class="flex justify-between"><span>UPI Total:</span> <span class="font-semibold text-blue-700">${formatINR(r.upiTotal)}</span></div>
+          <div class="flex justify-between text-amber-700"><span>Cash Credit:</span> <span>${formatINR(r.credit)}</span></div>
+          <div class="flex justify-between text-emerald-700"><span>Cash Collection:</span> <span>${formatINR(r.collection)}</span></div>
+          <div class="flex justify-between text-cyan-700 font-bold border-t border-slate-200 pt-1"><span>Formula Net:</span> <span>${formatINR(formulaNet)}</span></div>
+        </div>
+
+        <div class="bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-1.5 sm:col-span-2">
+          <p class="text-emerald-700 font-bold border-b border-slate-200 pb-1 mb-2">Reconciliation Summary</p>
+          <div class="grid grid-cols-2 gap-x-4 gap-y-1">
+            <div class="flex justify-between"><span>Opening Cash:</span> <span class="font-semibold">${formatINR(r.opening)}</span></div>
+            <div class="flex justify-between"><span>Expenses:</span> <span class="font-semibold text-rose-600">-${formatINR(r.expenses)}</span></div>
+            <div class="flex justify-between"><span>Cash Taken:</span> <span class="font-semibold text-indigo-700">-${formatINR(r.cashTaken)}</span></div>
+            <div class="flex justify-between"><span>Physical Stock:</span> <span class="font-bold text-purple-700">${formatINR(physicalStockVal)}</span></div>
+            ${ctDetailRows ? `<div class="col-span-2 space-y-1 my-1">${ctDetailRows}</div>` : ''}
+            <div class="flex justify-between font-bold col-span-2 border-t border-slate-200 pt-1 text-sm">
+              <span>Surplus / Deficit:</span> 
+              <span class="${r.diff < 0 ? 'text-rose-600' : (r.diff > 0 ? 'text-emerald-600' : 'text-slate-800')}">${formatINR(r.diff)}</span>
+            </div>
+          </div>
+        </div>
+      `;
+
+      const modalFooter = document.getElementById('modalFooter');
+      modalFooter.innerHTML = `<button onclick="closeModal()" class="bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs px-4 py-2 rounded-lg transition">Close</button>`;
+
+      document.getElementById('detailModal').classList.remove('hidden');
+    }
+
+    function editRecord(id) {
+      const records = getRecords();
+      const r = records.find(item => item.id === id);
+      if (!r) return;
+
+      document.getElementById('editingRecordId').value = r.id;
+      document.getElementById('trackerDate').value = r.date;
+      document.getElementById('editingBadge').classList.remove('hidden');
+      document.getElementById('saveBtnText').innerText = "Update Daily Entry";
+
+      document.getElementById('liquorSale').value = r.liquor || '';
+      document.getElementById('foodSale').value = r.food || '';
+      document.getElementById('foodCartSale').value = r.foodCart || '';
+      document.getElementById('whiskeySeating').value = r.whiskeySeat || '';
+      document.getElementById('beerSeating').value = r.beerSeat || '';
+      document.getElementById('cabinCharge').value = r.cabin || '';
+      document.getElementById('beverageCharge').value = r.beverage || '';
+      document.getElementById('discountGiven').value = r.discount || '';
+
+      document.getElementById('upi1').value = r.upi1 || '';
+      document.getElementById('upi2').value = r.upi2 || '';
+      document.getElementById('upi3').value = r.upi3 || '';
+      document.getElementById('upiSwipe').value = r.upiSwipe || '';
+      
+      const creditList = (Array.isArray(r.creditItems) && r.creditItems.length > 0)
+        ? r.creditItems
+        : ((parseFloat(r.credit) || 0) > 0 ? [{ type: 'Regular Customer', name: '', amount: r.credit }] : []);
+      setCreditItemsData(creditList);
+
+      const collectionList = (Array.isArray(r.collectionItems) && r.collectionItems.length > 0)
+        ? r.collectionItems
+        : ((parseFloat(r.collection) || 0) > 0 ? [{ type: 'Regular Customer', name: '', amount: r.collection }] : []);
+      setCollectionItemsData(collectionList);
+
+      const cashTakenList = (Array.isArray(r.cashTakenItems) && r.cashTakenItems.length > 0)
+        ? r.cashTakenItems
+        : ((parseFloat(r.cashTaken) || 0) > 0 ? [{ owner: 'Digu', customName: '', purpose: 'Deposit to Bank', remarks: '', amount: r.cashTaken }] : []);
+      setCashTakenItemsData(cashTakenList);
+
+      document.getElementById('chickenWeight').value = r.chickenWeight || '';
+      document.getElementById('chickenPrice').value = r.chickenPrice || '';
+      document.getElementById('openingBalance').value = r.opening || '';
+
+      document.querySelectorAll('.denom-input').forEach(i => i.value = '');
+      if (r.coins) {
+        document.getElementById('coin1').value = r.coins.c1 || '';
+        document.getElementById('coin2').value = r.coins.c2 || '';
+        document.getElementById('coin5').value = r.coins.c5 || '';
+        document.getElementById('coin10').value = r.coins.c10 || '';
+        document.getElementById('coin20').value = r.coins.c20 || '';
+      }
+
+      if (r.notes) {
+        document.getElementById('note5').value = r.notes.n5 || '';
+        document.getElementById('note10').value = r.notes.n10 || '';
+        document.getElementById('note20').value = r.notes.n20 || '';
+        document.getElementById('note50').value = r.notes.n50 || '';
+        document.getElementById('note100').value = r.notes.n100 || '';
+        document.getElementById('note200').value = r.notes.n200 || '';
+        document.getElementById('note500').value = r.notes.n500 || '';
+      }
+
+      const expenseList = (Array.isArray(r.expenseItems) && r.expenseItems.length > 0)
+        ? r.expenseItems
+        : ((parseFloat(r.expenses) || 0) > 0 ? [{ category: 'Misc', amount: r.expenses, staffName: '' }] : []);
+      setExpenseItemsData(expenseList);
+
+      calculateDenominations();
+      calculate();
+
+      const hasDenoms = (r.coins && Object.values(r.coins).some(v => v > 0)) ||
+                        (r.notes && Object.values(r.notes).some(v => v > 0));
+      if (!hasDenoms && (parseFloat(r.closing) || 0) > 0) {
+        document.getElementById('closingBalance').value = r.closing;
+      }
+
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      showToast(hasDenoms ? 'Loaded record into editor.' : 'Loaded record (re-enter coin/note counts if imported from CSV).', 'info');
+    }
+
+    function deleteRecord(id) {
+      showConfirm('Are you sure you want to delete this saved record from local & cloud storage?', async () => {
+        let records = getRecords(true);
+        records = records.filter(r => r.id !== id);
+        persistLocalCache(records);
+        loadHistory();
+
+        const cloudRes = await deleteRecordFromCloud(id);
+        if (cloudRes.ok) {
+          showToast('Record deleted from cloud & local storage.', 'success');
+        } else {
+          showToast('Deleted locally; cloud delete will retry when online.', 'info');
+        }
+      });
+    }
+
+    function resetForm() {
+      document.getElementById('editingRecordId').value = '';
+      document.getElementById('editingBadge').classList.add('hidden');
+      document.getElementById('saveBtnText').innerText = "Preview & Save Daily Entry";
+
+      document.querySelectorAll('.calc-input').forEach(i => i.value = '');
+      document.getElementById('chickenWeight').value = '';
+      document.getElementById('chickenPrice').value = '';
+      clearDenominations();
+      setExpenseItemsData([]);
+      setCreditItemsData([]);
+      setCollectionItemsData([]);
+      setCashTakenItemsData([]);
+
+      document.getElementById('trackerDate').valueAsDate = new Date();
+      autoPopulateOpeningBalance();
+      calculate();
+    }
+
+    function closeModal() {
+      const modal = document.getElementById('detailModal');
+      if (modal) modal.classList.add('hidden');
+    }
+
+    function filterTable() {
+      const query = document.getElementById('tableSearch')?.value.toLowerCase() || '';
+      const rows = document.querySelectorAll('#logTableBody tr');
+      rows.forEach(row => {
+        const text = row.innerText.toLowerCase();
+        row.style.display = text.includes(query) ? '' : 'none';
+      });
+    }
+
+    async function saveRecord() {
+      const date = document.getElementById('trackerDate').value;
+      if (!date) return showToast('Please select a valid date.', 'error');
+
+      const liquor = parseFloat(document.getElementById('liquorSale').value) || 0;
+      const food = parseFloat(document.getElementById('foodSale').value) || 0;
+      const foodCart = parseFloat(document.getElementById('foodCartSale').value) || 0;
+      const whiskeySeat = parseFloat(document.getElementById('whiskeySeating').value) || 0;
+      const beerSeat = parseFloat(document.getElementById('beerSeating').value) || 0;
+      const cabin = parseFloat(document.getElementById('cabinCharge').value) || 0;
+      const beverage = parseFloat(document.getElementById('beverageCharge').value) || 0;
+      const discount = parseFloat(document.getElementById('discountGiven').value) || 0;
+
+      const upi1 = parseFloat(document.getElementById('upi1').value) || 0;
+      const upi2 = parseFloat(document.getElementById('upi2').value) || 0;
+      const upi3 = parseFloat(document.getElementById('upi3').value) || 0;
+      const upiSwipe = parseFloat(document.getElementById('upiSwipe').value) || 0;
+
+      const creditItems = getCreditItemsData();
+      const collectionItems = getCollectionItemsData();
+      const credit = parseFloat(document.getElementById('cashCredit').value) || 0;
+      const collection = parseFloat(document.getElementById('cashCollection').value) || 0;
+
+      const expenses = parseFloat(document.getElementById('dailyExpenses').value) || 0;
+      const chickenWeight = parseFloat(document.getElementById('chickenWeight').value) || 0;
+      const chickenPrice = parseFloat(document.getElementById('chickenPrice').value) || 0;
+      const cashTakenItems = getCashTakenItemsData();
+      const cashTaken = parseFloat(document.getElementById('cashTaken').value) || 0;
+      const opening = parseFloat(document.getElementById('openingBalance').value) || 0;
+      const closing = parseFloat(document.getElementById('closingBalance').value) || 0;
+
+      const expenseItems = getExpenseItemsData();
+
+      const gross = liquor + food + foodCart + whiskeySeat + beerSeat + cabin + beverage;
+      const actual = gross - discount;
+      const upiTotal = upi1 + upi2 + upi3 + upiSwipe;
+      const netCashIn = actual - upiTotal - credit + collection;
+      const expectedDrawer = opening + netCashIn - expenses - cashTaken;
+      const diff = closing - expectedDrawer;
+
+      const coins = {
+        c1: parseInt(document.getElementById('coin1').value) || 0,
+        c2: parseInt(document.getElementById('coin2').value) || 0,
+        c5: parseInt(document.getElementById('coin5').value) || 0,
+        c10: parseInt(document.getElementById('coin10').value) || 0,
+        c20: parseInt(document.getElementById('coin20').value) || 0
+      };
+      const notes = {
+        n5: parseInt(document.getElementById('note5').value) || 0,
+        n10: parseInt(document.getElementById('note10').value) || 0,
+        n20: parseInt(document.getElementById('note20').value) || 0,
+        n50: parseInt(document.getElementById('note50').value) || 0,
+        n100: parseInt(document.getElementById('note100').value) || 0,
+        n200: parseInt(document.getElementById('note200').value) || 0,
+        n500: parseInt(document.getElementById('note500').value) || 0
+      };
+
+      const highNotesSum = (notes.n100 * 100) + (notes.n200 * 200) + (notes.n500 * 500);
+      const totalDenom = (coins.c1 * 1) + (coins.c2 * 2) + (coins.c5 * 5) + (coins.c10 * 10) + (coins.c20 * 20) +
+                         (notes.n5 * 5) + (notes.n10 * 10) + (notes.n20 * 20) + (notes.n50 * 50) +
+                         (notes.n100 * 100) + (notes.n200 * 200) + (notes.n500 * 500);
+      const physicalStock = totalDenom - cashTaken;
+      const netCashCollectionFormula = totalDenom + expenses - opening;
+
+      const records = [...getRecords(true)];
+      const editId = document.getElementById('editingRecordId').value;
+
+      const recordData = {
+        id: editId ? editId : 'rec_' + Date.now(),
+        date, liquor, food, foodCart, whiskeySeat, beerSeat, cabin, beverage, discount,
+        gross, actual, upi1, upi2, upi3, upiSwipe, upiTotal, credit, collection,
+        creditItems, collectionItems, expenses, chickenWeight, chickenPrice, cashTaken, cashTakenItems, opening, closing,
+        netCashIn, formulaNetCash: netCashCollectionFormula, expectedDrawer, diff,
+        coins, notes, highNotesSum, totalDenom, physicalStock, expenseItems
+      };
+
+      if (editId) {
+        const idx = records.findIndex(r => r.id === editId);
+        if (idx !== -1) records[idx] = recordData;
+        else records.unshift(recordData);
+      } else {
+        records.unshift(recordData);
+      }
+
+      persistLocalCache(records);
+      resetForm();
+      loadHistory();
+      closeModal();
+
+      const cloudRes = await upsertRecordToCloud(recordData);
+      if (cloudRes.ok) {
+        showToast(editId ? 'Entry updated & synced to cloud!' : 'Daily entry saved & synced to cloud!', 'success');
+      } else {
+        showToast(editId ? 'Entry updated locally (cloud sync pending).' : 'Saved locally (cloud sync pending).', 'info');
+      }
+    }
+
+    function printReport() {
+      const date = document.getElementById('trackerDate').value || new Date().toISOString().slice(0, 10);
+      document.getElementById('printDate').innerText = `Report Date: ${date}`;
+      document.getElementById('printContent').innerHTML = `
+        <table>
+          <tr><th>Metric</th><th>Amount (INR)</th></tr>
+          <tr><td>Gross Sales</td><td>${document.getElementById('cardTotalGross').innerText}</td></tr>
+          <tr><td>Actual Sales (Net)</td><td>${document.getElementById('cardActualSales').innerText}</td></tr>
+          <tr><td>Total Online (4 UPIs)</td><td>${document.getElementById('cardTotalUPI').innerText}</td></tr>
+          <tr><td>Net Cash in Counter</td><td>${document.getElementById('cardCashSales').innerText}</td></tr>
+          <tr><td>Expected Drawer Cash</td><td>${document.getElementById('cardDrawerBalance').innerText}</td></tr>
+          <tr><td>Physical Stock</td><td>${document.getElementById('cardPhysicalStock').innerText}</td></tr>
+          <tr><td>Surplus / Deficit</td><td>${document.getElementById('cardSurplusDeficit').innerText}</td></tr>
+        </table>
+      `;
+      window.print();
+    }
+
+    function exportJSONBackup() {
+      const records = getRecords();
+      if (!records || records.length === 0) {
+        showToast('No records available to backup.', 'error');
+        return;
+      }
+      const backupData = {
+        app: "Daily Sales Tracker Portal",
+        version: "2.6-supabase",
+        projectId: SUPABASE_PROJECT_ID,
+        backupDate: new Date().toISOString(),
+        records: records
+      };
+      const blob = new Blob([JSON.stringify(backupData, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.setAttribute('href', url);
+      link.setAttribute('download', `Sales_Tracker_Backup_${new Date().toISOString().slice(0, 10)}.json`);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      showToast('JSON Backup downloaded.', 'success');
+    }
+
+    function restoreJSONBackup(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        try {
+          const parsed = JSON.parse(e.target.result);
+          const importedRecords = parsed.records || (Array.isArray(parsed) ? parsed : null);
+          if (!importedRecords || !Array.isArray(importedRecords)) {
+            showToast('Invalid backup file format.', 'error');
+            return;
+          }
+
+          showConfirm(`Restore ${importedRecords.length} records? This will merge/update local and cloud sales logs.`, async () => {
+            const currentRecords = getRecords(true);
+            const map = new Map();
+            currentRecords.forEach(r => map.set(r.date, r));
+            importedRecords.forEach(r => {
+              if (r.date) map.set(r.date, r);
+            });
+
+            const merged = Array.from(map.values()).sort((a, b) => new Date(b.date) - new Date(a.date));
+            persistLocalCache(merged);
+            loadHistory();
+            await upsertManyRecordsToCloud(merged);
+            showToast(`Restored & synced ${importedRecords.length} records!`, 'success');
+          });
+        } catch(err) {
+          showToast('Failed to parse backup JSON file.', 'error');
+        }
+        event.target.value = '';
+      };
+      reader.readAsText(file);
+    }
+
+    function exportToCSV(type = 'daily') {
+      const records = getRecords();
+      if (!records || records.length === 0) {
+        showToast('No saved records available to export.', 'error');
+        return;
+      }
+
+      const csvEscape = (val) => {
+        const str = String(val ?? '').replace(/"/g, '""');
+        return `"${str}"`;
+      };
+
+      const getMonthKey = (dateStr) => {
+        if (!dateStr) return 'Unknown';
+        const clean = String(dateStr).trim();
+        if (/^\d{4}-\d{2}-\d{2}/.test(clean)) return clean.substring(0, 7);
+        const dmyMatch = clean.match(/^(\d{2})[-/](\d{2})[-/](\d{4})$/);
+        if (dmyMatch) return `${dmyMatch[3]}-${dmyMatch[2]}`;
+        return clean.substring(0, 7);
+      };
+
+      const parseSortDate = (dateStr) => {
+        if (!dateStr) return 0;
+        const clean = String(dateStr).trim();
+        const dmyMatch = clean.match(/^(\d{2})[-/](\d{2})[-/](\d{4})$/);
+        if (dmyMatch) return new Date(`${dmyMatch[3]}-${dmyMatch[2]}-${dmyMatch[1]}`).getTime() || 0;
+        return new Date(clean).getTime() || 0;
+      };
+
+      let csvContent = "";
+      let filename = `Sales_Report_${type}_${new Date().toISOString().slice(0, 10)}.csv`;
+
+      if (type === 'daily') {
+        const headers = [
+          "Date", "Liquor", "Food", "Food Cart", "Whiskey Seating",
+          "Beer Seating", "Cabin Charge", "Beverages", "Discount",
+          "Gross Revenue", "Actual Sales", "UPI 1", "UPI 2",
+          "UPI 3", "UPI Swipe", "Total UPI", "Cash Credit",
+          "Cash Collection", "Formula Net Cash", "Expenses", "Cash Taken",
+          "Opening Cash", "Closing Cash", "Physical Stock", "High Notes Sum",
+          "Expected Drawer", "Surplus/Deficit",
+          "Cash Credit Details", "Cash Collection Details", "Daily Expenses Details", "Cash Taken Details"
+        ];
+        csvContent += headers.join(",") + "\n";
+
+        const detailedLedgerRows = [];
+
+        records.forEach(r => {
+          const formulaNet = r.formulaNetCash !== undefined ? r.formulaNetCash : 0;
+          const highNotes = r.highNotesSum !== undefined ? r.highNotesSum : 0;
+          const physicalStockVal = r.physicalStock !== undefined ? r.physicalStock : 0;
+
+          const creditSummary = (Array.isArray(r.creditItems) && r.creditItems.length > 0)
+            ? r.creditItems.map(c => `${c.type || 'Customer'} - ${c.name || 'Unnamed'}: ₹${c.amount || 0}`).join("; ")
+            : ((r.credit || 0) > 0 ? `Unspecified: ₹${r.credit}` : "");
+
+          const collectionSummary = (Array.isArray(r.collectionItems) && r.collectionItems.length > 0)
+            ? r.collectionItems.map(c => `${c.type || 'Customer'} - ${c.name || 'Unnamed'}: ₹${c.amount || 0}`).join("; ")
+            : ((r.collection || 0) > 0 ? `Unspecified: ₹${r.collection}` : "");
+
+          const expenseSummary = (Array.isArray(r.expenseItems) && r.expenseItems.length > 0)
+            ? r.expenseItems.map(e => `${e.category || 'Misc'}${e.staffName ? ` (${e.staffName})` : ''}: ₹${e.amount || 0}`).join("; ")
+            : ((r.expenses || 0) > 0 ? `Unspecified: ₹${r.expenses}` : "");
+
+          const cashTakenSummary = (Array.isArray(r.cashTakenItems) && r.cashTakenItems.length > 0)
+            ? r.cashTakenItems.map(ct => `${ct.displayName || ct.owner || 'Owner'} - ${ct.purpose || 'Deposit to Bank'}${ct.remarks ? ` (${ct.remarks})` : ''}: ₹${ct.amount || 0}`).join("; ")
+            : ((r.cashTaken || 0) > 0 ? `Unspecified: ₹${r.cashTaken}` : "");
+
+          const row = [
+            csvEscape(r.date), r.liquor, r.food, r.foodCart, r.whiskeySeat,
+            r.beerSeat, r.cabin, r.beverage, r.discount,
+            r.gross, r.actual, r.upi1, r.upi2,
+            r.upi3, (r.upiSwipe || 0), r.upiTotal, r.credit,
+            r.collection, formulaNet, r.expenses, r.cashTaken,
+            r.opening, r.closing, physicalStockVal, highNotes,
+            r.expectedDrawer, r.diff,
+            csvEscape(creditSummary), csvEscape(collectionSummary), csvEscape(expenseSummary), csvEscape(cashTakenSummary)
+          ];
+          csvContent += row.join(",") + "\n";
+
+          if (Array.isArray(r.creditItems) && r.creditItems.length > 0) {
+            r.creditItems.forEach(c => {
+              detailedLedgerRows.push([
+                csvEscape(r.date),
+                csvEscape("Cash Credit (Udhar Given)"),
+                csvEscape(c.type || "Regular Customer"),
+                csvEscape(c.name || "Unnamed"),
+                parseFloat(c.amount) || 0
+              ]);
+            });
+          } else if ((r.credit || 0) > 0) {
+            detailedLedgerRows.push([
+              csvEscape(r.date),
+              csvEscape("Cash Credit (Udhar Given)"),
+              csvEscape("Unspecified"),
+              csvEscape("Legacy / Unitemized"),
+              parseFloat(r.credit) || 0
+            ]);
+          }
+
+          if (Array.isArray(r.collectionItems) && r.collectionItems.length > 0) {
+            r.collectionItems.forEach(c => {
+              detailedLedgerRows.push([
+                csvEscape(r.date),
+                csvEscape("Cash Collection (Udhar Received)"),
+                csvEscape(c.type || "Regular Customer"),
+                csvEscape(c.name || "Unnamed"),
+                parseFloat(c.amount) || 0
+              ]);
+            });
+          } else if ((r.collection || 0) > 0) {
+            detailedLedgerRows.push([
+              csvEscape(r.date),
+              csvEscape("Cash Collection (Udhar Received)"),
+              csvEscape("Unspecified"),
+              csvEscape("Legacy / Unitemized"),
+              parseFloat(r.collection) || 0
+            ]);
+          }
+
+          if (Array.isArray(r.expenseItems) && r.expenseItems.length > 0) {
+            r.expenseItems.forEach(e => {
+              detailedLedgerRows.push([
+                csvEscape(r.date),
+                csvEscape("Daily Expense"),
+                csvEscape(e.category || "Misc"),
+                csvEscape(e.staffName || "-"),
+                parseFloat(e.amount) || 0
+              ]);
+            });
+          } else if ((r.expenses || 0) > 0) {
+            detailedLedgerRows.push([
+              csvEscape(r.date),
+              csvEscape("Daily Expense"),
+              csvEscape("Misc (Unitemized)"),
+              csvEscape("Legacy / Unitemized"),
+              parseFloat(r.expenses) || 0
+            ]);
+          }
+
+          if (Array.isArray(r.cashTakenItems) && r.cashTakenItems.length > 0) {
+            r.cashTakenItems.forEach(ct => {
+              detailedLedgerRows.push([
+                csvEscape(r.date),
+                csvEscape("Cash Taken by Owner"),
+                csvEscape(ct.purpose || "Deposit to Bank"),
+                csvEscape(`${ct.displayName || ct.owner || "Owner"}${ct.remarks ? ` - ${ct.remarks}` : ""}`),
+                parseFloat(ct.amount) || 0
+              ]);
+            });
+          } else if ((r.cashTaken || 0) > 0) {
+            detailedLedgerRows.push([
+              csvEscape(r.date),
+              csvEscape("Cash Taken by Owner"),
+              csvEscape("Unspecified"),
+              csvEscape("Legacy / Unitemized"),
+              parseFloat(r.cashTaken) || 0
+            ]);
+          }
+        });
+
+        if (detailedLedgerRows.length > 0) {
+          csvContent += "\n\n";
+          csvContent += `"DETAILED ITEM & NAME-WISE LEDGER (DAILY)"\n`;
+          csvContent += ["Date", "Entry Type", "Category / Account Type", "Person / Staff / Item Name", "Amount (INR)"].join(",") + "\n";
+          detailedLedgerRows.forEach(dRow => {
+            csvContent += dRow.join(",") + "\n";
+          });
+        }
+      } 
+      else if (type === 'monthly') {
+        const monthlySummary = {};
+        const monthlyCreditMap = {};
+        const monthlyCollectionMap = {};
+        const monthlyExpenseMap = {};
+        const monthlyCashTakenMap = {};
+
+        records.forEach(r => {
+          const monthKey = getMonthKey(r.date);
+          if (!monthlySummary[monthKey]) {
+            monthlySummary[monthKey] = {
+              days: 0, liquor: 0, food: 0, gross: 0, actual: 0, upiTotal: 0,
+              credit: 0, collection: 0, expenses: 0, cashTaken: 0, diff: 0
+            };
+          }
+          const m = monthlySummary[monthKey];
+          m.days += 1;
+          m.liquor += r.liquor || 0;
+          m.food += r.food || 0;
+          m.gross += r.gross || 0;
+          m.actual += r.actual || 0;
+          m.upiTotal += r.upiTotal || 0;
+          m.credit += r.credit || 0;
+          m.collection += r.collection || 0;
+          m.expenses += r.expenses || 0;
+          m.cashTaken += r.cashTaken || 0;
+          m.diff += r.diff || 0;
+
+          if (Array.isArray(r.creditItems) && r.creditItems.length > 0) {
+            r.creditItems.forEach(c => {
+              const pType = c.type || 'Regular Customer';
+              const pName = c.name || 'Unnamed';
+              const key = `${monthKey}||${pType}||${pName}`;
+              if (!monthlyCreditMap[key]) {
+                monthlyCreditMap[key] = { month: monthKey, type: pType, name: pName, count: 0, total: 0 };
+              }
+              monthlyCreditMap[key].count += 1;
+              monthlyCreditMap[key].total += parseFloat(c.amount) || 0;
+            });
+          } else if ((r.credit || 0) > 0) {
+            const key = `${monthKey}||Unspecified||Legacy / Unitemized`;
+            if (!monthlyCreditMap[key]) {
+              monthlyCreditMap[key] = { month: monthKey, type: 'Unspecified', name: 'Legacy / Unitemized', count: 0, total: 0 };
+            }
+            monthlyCreditMap[key].count += 1;
+            monthlyCreditMap[key].total += parseFloat(r.credit) || 0;
+          }
+
+          if (Array.isArray(r.collectionItems) && r.collectionItems.length > 0) {
+            r.collectionItems.forEach(c => {
+              const pType = c.type || 'Regular Customer';
+              const pName = c.name || 'Unnamed';
+              const key = `${monthKey}||${pType}||${pName}`;
+              if (!monthlyCollectionMap[key]) {
+                monthlyCollectionMap[key] = { month: monthKey, type: pType, name: pName, count: 0, total: 0 };
+              }
+              monthlyCollectionMap[key].count += 1;
+              monthlyCollectionMap[key].total += parseFloat(c.amount) || 0;
+            });
+          } else if ((r.collection || 0) > 0) {
+            const key = `${monthKey}||Unspecified||Legacy / Unitemized`;
+            if (!monthlyCollectionMap[key]) {
+              monthlyCollectionMap[key] = { month: monthKey, type: 'Unspecified', name: 'Legacy / Unitemized', count: 0, total: 0 };
+            }
+            monthlyCollectionMap[key].count += 1;
+            monthlyCollectionMap[key].total += parseFloat(r.collection) || 0;
+          }
+
+          if (Array.isArray(r.expenseItems) && r.expenseItems.length > 0) {
+            r.expenseItems.forEach(e => {
+              const cat = e.category || 'Misc';
+              const staff = e.staffName || '-';
+              const key = `${monthKey}||${cat}||${staff}`;
+              if (!monthlyExpenseMap[key]) {
+                monthlyExpenseMap[key] = { month: monthKey, category: cat, staff: staff, count: 0, total: 0 };
+              }
+              monthlyExpenseMap[key].count += 1;
+              monthlyExpenseMap[key].total += parseFloat(e.amount) || 0;
+            });
+          } else if ((r.expenses || 0) > 0) {
+            const key = `${monthKey}||Misc (Unitemized)||-`;
+            if (!monthlyExpenseMap[key]) {
+              monthlyExpenseMap[key] = { month: monthKey, category: 'Misc (Unitemized)', staff: '-', count: 0, total: 0 };
+            }
+            monthlyExpenseMap[key].count += 1;
+            monthlyExpenseMap[key].total += parseFloat(r.expenses) || 0;
+          }
+
+          if (Array.isArray(r.cashTakenItems) && r.cashTakenItems.length > 0) {
+            r.cashTakenItems.forEach(ct => {
+              const ownerName = ct.displayName || ct.owner || 'Owner';
+              const purpose = ct.purpose || 'Deposit to Bank';
+              const remarks = ct.remarks || '-';
+              const key = `${monthKey}||${ownerName}||${purpose}||${remarks}`;
+              if (!monthlyCashTakenMap[key]) {
+                monthlyCashTakenMap[key] = { month: monthKey, owner: ownerName, purpose, remarks, count: 0, total: 0 };
+              }
+              monthlyCashTakenMap[key].count += 1;
+              monthlyCashTakenMap[key].total += parseFloat(ct.amount) || 0;
+            });
+          } else if ((r.cashTaken || 0) > 0) {
+            const key = `${monthKey}||Unspecified||Unspecified||-`;
+            if (!monthlyCashTakenMap[key]) {
+              monthlyCashTakenMap[key] = { month: monthKey, owner: 'Unspecified', purpose: 'Unspecified', remarks: '-', count: 0, total: 0 };
+            }
+            monthlyCashTakenMap[key].count += 1;
+            monthlyCashTakenMap[key].total += parseFloat(r.cashTaken) || 0;
+          }
+        });
+
+        const headers = [
+          "Month (YYYY-MM)", "Days Logged", "Liquor Total (INR)", "Food Total (INR)",
+          "Gross Revenue (INR)", "Actual Sales Net (INR)", "Total UPI Collections (INR)",
+          "Cash Credit Given (INR)", "Cash Collection (INR)", "Total Expenses (INR)",
+          "Owner Cash Taken (INR)", "Net Surplus/Deficit (INR)"
+        ];
+        csvContent += headers.join(",") + "\n";
+
+        Object.keys(monthlySummary).sort().reverse().forEach(mk => {
+          const m = monthlySummary[mk];
+          const row = [
+            csvEscape(mk), m.days, m.liquor, m.food,
+            m.gross, m.actual, m.upiTotal,
+            m.credit, m.collection, m.expenses,
+            m.cashTaken, m.diff
+          ];
+          csvContent += row.join(",") + "\n";
+        });
+
+        csvContent += "\n\n";
+        csvContent += `"SECTION A: MONTHLY CASH CREDIT (UDHAR GIVEN) - NAME & TYPE WISE"\n`;
+        csvContent += ["Month (YYYY-MM)", "Account / Person Type", "Person / Staff Name", "Entries Count", "Total Credit Given (INR)"].join(",") + "\n";
+        const creditKeys = Object.keys(monthlyCreditMap).sort();
+        if (creditKeys.length > 0) {
+          creditKeys.forEach(k => {
+            const item = monthlyCreditMap[k];
+            csvContent += [csvEscape(item.month), csvEscape(item.type), csvEscape(item.name), item.count, item.total].join(",") + "\n";
+          });
+        } else {
+          csvContent += `"No cash credit entries recorded."\n`;
+        }
+
+        csvContent += "\n\n";
+        csvContent += `"SECTION B: MONTHLY CASH COLLECTION (UDHAR RECEIVED) - NAME & TYPE WISE"\n`;
+        csvContent += ["Month (YYYY-MM)", "Account / Person Type", "Person / Staff Name", "Entries Count", "Total Cash Collected (INR)"].join(",") + "\n";
+        const collectionKeys = Object.keys(monthlyCollectionMap).sort();
+        if (collectionKeys.length > 0) {
+          collectionKeys.forEach(k => {
+            const item = monthlyCollectionMap[k];
+            csvContent += [csvEscape(item.month), csvEscape(item.type), csvEscape(item.name), item.count, item.total].join(",") + "\n";
+          });
+        } else {
+          csvContent += `"No cash collection entries recorded."\n`;
+        }
+
+        csvContent += "\n\n";
+        csvContent += `"SECTION C: MONTHLY DAILY EXPENSES - CATEGORY & STAFF/ITEM WISE"\n`;
+        csvContent += ["Month (YYYY-MM)", "Expense Category", "Staff Name / Remark", "Entries Count", "Total Expense (INR)"].join(",") + "\n";
+        const expenseKeys = Object.keys(monthlyExpenseMap).sort();
+        if (expenseKeys.length > 0) {
+          expenseKeys.forEach(k => {
+            const item = monthlyExpenseMap[k];
+            csvContent += [csvEscape(item.month), csvEscape(item.category), csvEscape(item.staff), item.count, item.total].join(",") + "\n";
+          });
+        } else {
+          csvContent += `"No daily expense entries recorded."\n`;
+        }
+
+        csvContent += "\n\n";
+        csvContent += `"SECTION D: MONTHLY CASH TAKEN BY OWNER - NAME, PURPOSE & REMARKS WISE"\n`;
+        csvContent += ["Month (YYYY-MM)", "Owner / Person Name", "Purpose / Destination", "Remarks", "Entries Count", "Total Cash Taken (INR)"].join(",") + "\n";
+        const ctKeys = Object.keys(monthlyCashTakenMap).sort();
+        if (ctKeys.length > 0) {
+          ctKeys.forEach(k => {
+            const item = monthlyCashTakenMap[k];
+            csvContent += [csvEscape(item.month), csvEscape(item.owner), csvEscape(item.purpose), csvEscape(item.remarks), item.count, item.total].join(",") + "\n";
+          });
+        } else {
+          csvContent += `"No owner cash taken entries recorded."\n`;
+        }
+      }
+      else if (type === 'annual') {
+        const annualSummary = {};
+        const annualCashTakenDetailMap = {};
+        const annualOwnerMatrixMap = {};
+
+        records.forEach(r => {
+          const monthKey = getMonthKey(r.date);
+          const yearKey = monthKey !== 'Unknown' ? monthKey.substring(0, 4) : 'Unknown';
+
+          if (!annualSummary[yearKey]) {
+            annualSummary[yearKey] = {
+              days: 0, liquor: 0, food: 0, gross: 0, actual: 0, upiTotal: 0,
+              credit: 0, collection: 0, expenses: 0, cashTaken: 0, diff: 0
+            };
+          }
+          const y = annualSummary[yearKey];
+          y.days += 1;
+          y.liquor += r.liquor || 0;
+          y.food += r.food || 0;
+          y.gross += r.gross || 0;
+          y.actual += r.actual || 0;
+          y.upiTotal += r.upiTotal || 0;
+          y.credit += r.credit || 0;
+          y.collection += r.collection || 0;
+          y.expenses += r.expenses || 0;
+          y.cashTaken += r.cashTaken || 0;
+          y.diff += r.diff || 0;
+
+          const processAnnualCT = (ownerName, purpose, remarks, amt) => {
+            const detailKey = `${yearKey}||${ownerName}||${purpose}||${remarks}`;
+            if (!annualCashTakenDetailMap[detailKey]) {
+              annualCashTakenDetailMap[detailKey] = { year: yearKey, owner: ownerName, purpose, remarks, count: 0, total: 0 };
+            }
+            annualCashTakenDetailMap[detailKey].count += 1;
+            annualCashTakenDetailMap[detailKey].total += amt;
+
+            const matrixKey = `${yearKey}||${ownerName}`;
+            if (!annualOwnerMatrixMap[matrixKey]) {
+              annualOwnerMatrixMap[matrixKey] = {
+                year: yearKey, owner: ownerName,
+                depositBank: 0, payBond: 0, paidOther: 0, total: 0
+              };
+            }
+            if (purpose === 'Deposit to Bank') annualOwnerMatrixMap[matrixKey].depositBank += amt;
+            else if (purpose === 'Pay to Bond') annualOwnerMatrixMap[matrixKey].payBond += amt;
+            else annualOwnerMatrixMap[matrixKey].paidOther += amt;
+            annualOwnerMatrixMap[matrixKey].total += amt;
+          };
+
+          if (Array.isArray(r.cashTakenItems) && r.cashTakenItems.length > 0) {
+            r.cashTakenItems.forEach(ct => {
+              processAnnualCT(
+                ct.displayName || ct.owner || 'Owner',
+                ct.purpose || 'Deposit to Bank',
+                ct.remarks || '-',
+                parseFloat(ct.amount) || 0
+              );
+            });
+          } else if ((r.cashTaken || 0) > 0) {
+            processAnnualCT('Unspecified', 'Paid to Other', 'Legacy / Unitemized', parseFloat(r.cashTaken) || 0);
+          }
+        });
+
+        csvContent += `"SECTION 1: ANNUAL (YEAR-WISE) SALES & CASH RECONCILIATION SUMMARY"\n`;
+        csvContent += [
+          "Year (YYYY)", "Days Logged", "Liquor Total (INR)", "Food Total (INR)",
+          "Gross Revenue (INR)", "Actual Sales Net (INR)", "Total UPI Collections (INR)",
+          "Cash Credit Given (INR)", "Cash Collection (INR)", "Total Expenses (INR)",
+          "Owner Cash Taken (INR)", "Net Surplus/Deficit (INR)"
+        ].join(",") + "\n";
+
+        Object.keys(annualSummary).sort().reverse().forEach(yk => {
+          const y = annualSummary[yk];
+          csvContent += [
+            csvEscape(yk), y.days, y.liquor, y.food,
+            y.gross, y.actual, y.upiTotal,
+            y.credit, y.collection, y.expenses,
+            y.cashTaken, y.diff
+          ].join(",") + "\n";
+        });
+
+        csvContent += "\n\n";
+        csvContent += `"SECTION 2: ANNUAL OWNER-WISE CASH TAKEN SUMMARY BY PURPOSE"\n`;
+        csvContent += [
+          "Year (YYYY)", "Owner / Person Name", "Deposit to Bank (INR)",
+          "Pay to Bond (INR)", "Paid to Other (INR)", "Total Cash Taken (INR)"
+        ].join(",") + "\n";
+
+        const matrixKeys = Object.keys(annualOwnerMatrixMap).sort();
+        if (matrixKeys.length > 0) {
+          matrixKeys.forEach(k => {
+            const m = annualOwnerMatrixMap[k];
+            csvContent += [
+              csvEscape(m.year), csvEscape(m.owner), m.depositBank,
+              m.payBond, m.paidOther, m.total
+            ].join(",") + "\n";
+          });
+        } else {
+          csvContent += `"No annual cash taken entries recorded."\n`;
+        }
+
+        csvContent += "\n\n";
+        csvContent += `"SECTION 3: ANNUAL CASH TAKEN DETAILED LEDGER (OWNER, PURPOSE & REMARKS)"\n`;
+        csvContent += [
+          "Year (YYYY)", "Owner / Person Name", "Purpose / Destination",
+          "Remarks", "Entries Count", "Total Amount (INR)"
+        ].join(",") + "\n";
+
+        const detailKeys = Object.keys(annualCashTakenDetailMap).sort();
+        if (detailKeys.length > 0) {
+          detailKeys.forEach(k => {
+            const d = annualCashTakenDetailMap[k];
+            csvContent += [
+              csvEscape(d.year), csvEscape(d.owner), csvEscape(d.purpose),
+              csvEscape(d.remarks), d.count, d.total
+            ].join(",") + "\n";
+          });
+        } else {
+          csvContent += `"No detailed cash taken entries recorded."\n`;
+        }
+      }
+      else if (type === 'credit') {
+        const dailyCreditRows = [];
+        const monthlyPersonMap = {};
+        const overallPersonMap = {};
+
+        const sortedRecords = [...records].sort((a, b) => parseSortDate(b.date) - parseSortDate(a.date));
+
+        const recordPersonMetric = (monthKey, acctType, personName, creditAmt, collectionAmt) => {
+          const mKey = `${monthKey}||${acctType}||${personName}`;
+          if (!monthlyPersonMap[mKey]) {
+            monthlyPersonMap[mKey] = {
+              month: monthKey,
+              acctType,
+              personName,
+              creditTotal: 0,
+              collectionTotal: 0,
+              entries: 0
+            };
+          }
+          monthlyPersonMap[mKey].creditTotal += creditAmt;
+          monthlyPersonMap[mKey].collectionTotal += collectionAmt;
+          monthlyPersonMap[mKey].entries += 1;
+
+          const oKey = `${acctType}||${personName}`;
+          if (!overallPersonMap[oKey]) {
+            overallPersonMap[oKey] = {
+              acctType,
+              personName,
+              creditTotal: 0,
+              collectionTotal: 0,
+              entries: 0
+            };
+          }
+          overallPersonMap[oKey].creditTotal += creditAmt;
+          overallPersonMap[oKey].collectionTotal += collectionAmt;
+          overallPersonMap[oKey].entries += 1;
+        };
+
+        sortedRecords.forEach(r => {
+          const dateStr = r.date || 'Unknown';
+          const monthKey = getMonthKey(r.date);
+
+          if (Array.isArray(r.creditItems) && r.creditItems.length > 0) {
+            r.creditItems.forEach(c => {
+              const acctType = c.type || 'Regular Customer';
+              const personName = (c.name || 'Unnamed').trim();
+              const amt = parseFloat(c.amount) || 0;
+
+              dailyCreditRows.push([
+                csvEscape(dateStr),
+                csvEscape(monthKey),
+                csvEscape('Cash Credit (Udhar Given)'),
+                csvEscape(acctType),
+                csvEscape(personName),
+                amt
+              ]);
+
+              recordPersonMetric(monthKey, acctType, personName, amt, 0);
+            });
+          } else if ((r.credit || 0) > 0) {
+            const amt = parseFloat(r.credit) || 0;
+            dailyCreditRows.push([
+              csvEscape(dateStr),
+              csvEscape(monthKey),
+              csvEscape('Cash Credit (Udhar Given)'),
+              csvEscape('Unspecified'),
+              csvEscape('Legacy / Unitemized'),
+              amt
+            ]);
+            recordPersonMetric(monthKey, 'Unspecified', 'Legacy / Unitemized', amt, 0);
+          }
+
+          if (Array.isArray(r.collectionItems) && r.collectionItems.length > 0) {
+            r.collectionItems.forEach(c => {
+              const acctType = c.type || 'Regular Customer';
+              const personName = (c.name || 'Unnamed').trim();
+              const amt = parseFloat(c.amount) || 0;
+
+              dailyCreditRows.push([
+                csvEscape(dateStr),
+                csvEscape(monthKey),
+                csvEscape('Cash Collection (Udhar Received)'),
+                csvEscape(acctType),
+                csvEscape(personName),
+                amt
+              ]);
+
+              recordPersonMetric(monthKey, acctType, personName, 0, amt);
+            });
+          } else if ((r.collection || 0) > 0) {
+            const amt = parseFloat(r.collection) || 0;
+            dailyCreditRows.push([
+              csvEscape(dateStr),
+              csvEscape(monthKey),
+              csvEscape('Cash Collection (Udhar Received)'),
+              csvEscape('Unspecified'),
+              csvEscape('Legacy / Unitemized'),
+              amt
+            ]);
+            recordPersonMetric(monthKey, 'Unspecified', 'Legacy / Unitemized', 0, amt);
+          }
+        });
+
+        csvContent += `"SECTION 1: DAILY ITEM-WISE & NAME-WISE CASH CREDIT & COLLECTION LEDGER"\n`;
+        csvContent += [
+          "Date",
+          "Month (YYYY-MM)",
+          "Transaction Type",
+          "Account / Person Type",
+          "Person / Staff Name",
+          "Amount (INR)"
+        ].join(",") + "\n";
+
+        if (dailyCreditRows.length > 0) {
+          dailyCreditRows.forEach(row => {
+            csvContent += row.join(",") + "\n";
+          });
+        } else {
+          csvContent += `"No daily cash credit or collection entries recorded."\n`;
+        }
+
+        csvContent += "\n\n";
+        csvContent += `"SECTION 2: MONTHLY PERSON & TYPE-WISE CASH CREDIT & COLLECTION SUMMARY"\n`;
+        csvContent += [
+          "Month (YYYY-MM)",
+          "Account / Person Type",
+          "Person / Staff Name",
+          "Total Credit Given (INR)",
+          "Total Collection Received (INR)",
+          "Net Pending Balance (Credit - Collection) (INR)",
+          "Entry Count"
+        ].join(",") + "\n";
+
+        const monthlyKeys = Object.keys(monthlyPersonMap).sort();
+        if (monthlyKeys.length > 0) {
+          monthlyKeys.forEach(k => {
+            const item = monthlyPersonMap[k];
+            const netPending = item.creditTotal - item.collectionTotal;
+            csvContent += [
+              csvEscape(item.month),
+              csvEscape(item.acctType),
+              csvEscape(item.personName),
+              item.creditTotal,
+              item.collectionTotal,
+              netPending,
+              item.entries
+            ].join(",") + "\n";
+          });
+        } else {
+          csvContent += `"No monthly cash credit or collection summary data available."\n`;
+        }
+
+        csvContent += "\n\n";
+        csvContent += `"SECTION 3: OVERALL PERSON-WISE OUTSTANDING CREDIT LEDGER"\n`;
+        csvContent += [
+          "Account / Person Type",
+          "Person / Staff Name",
+          "Total Credit Given (INR)",
+          "Total Collection Received (INR)",
+          "Net Outstanding Balance (INR)",
+          "Total Entries"
+        ].join(",") + "\n";
+
+        const overallKeys = Object.keys(overallPersonMap).sort();
+        if (overallKeys.length > 0) {
+          overallKeys.forEach(k => {
+            const item = overallPersonMap[k];
+            const netOutstanding = item.creditTotal - item.collectionTotal;
+            csvContent += [
+              csvEscape(item.acctType),
+              csvEscape(item.personName),
+              item.creditTotal,
+              item.collectionTotal,
+              netOutstanding,
+              item.entries
+            ].join(",") + "\n";
+          });
+        } else {
+          csvContent += `"No overall outstanding credit entries available."\n`;
+        }
+      }
+      else if (type === 'expenses') {
+        const categoryMonthly = {};
+        const dailyExpenseRows = [];
+        const staffAdvanceMonthly = {};
+        const staffAdvanceOverall = {};
+        const chickenDailyRows = [];
+        const chickenMonthly = {};
+
+        const sortedRecords = [...records].sort((a, b) => parseSortDate(b.date) - parseSortDate(a.date));
+
+        sortedRecords.forEach(r => {
+          const dateStr = r.date || 'Unknown';
+          const monthKey = getMonthKey(r.date);
+
+          const cWt = parseFloat(r.chickenWeight) || 0;
+          const cPr = parseFloat(r.chickenPrice) || 0;
+          if (cWt > 0 || cPr > 0) {
+            chickenDailyRows.push([
+              csvEscape(dateStr),
+              csvEscape(monthKey),
+              cWt,
+              cPr
+            ]);
+            if (!chickenMonthly[monthKey]) {
+              chickenMonthly[monthKey] = { month: monthKey, daysCount: 0, totalWeight: 0, totalPrice: 0 };
+            }
+            chickenMonthly[monthKey].daysCount += 1;
+            chickenMonthly[monthKey].totalWeight += cWt;
+            chickenMonthly[monthKey].totalPrice += cPr;
+          }
+
+          if (r.expenseItems && Array.isArray(r.expenseItems) && r.expenseItems.length > 0) {
+            r.expenseItems.forEach(item => {
+              const cat = item.category || 'Misc';
+              const staffOrNote = item.staffName ? item.staffName.trim() : '';
+              const amt = parseFloat(item.amount) || 0;
+
+              dailyExpenseRows.push([
+                csvEscape(dateStr),
+                csvEscape(monthKey),
+                csvEscape(cat),
+                csvEscape(staffOrNote || '-'),
+                amt
+              ]);
+
+              const key = `${monthKey}||${cat}`;
+              if (!categoryMonthly[key]) {
+                categoryMonthly[key] = { month: monthKey, category: cat, entriesCount: 0, totalAmount: 0, staffNames: [] };
+              }
+              categoryMonthly[key].entriesCount += 1;
+              categoryMonthly[key].totalAmount += amt;
+              if (staffOrNote && !categoryMonthly[key].staffNames.includes(staffOrNote)) {
+                categoryMonthly[key].staffNames.push(staffOrNote);
+              }
+
+              if (cat === 'Staff Advance') {
+                const sName = staffOrNote || 'Unnamed Staff';
+                const mStaffKey = `${monthKey}||${sName}`;
+                if (!staffAdvanceMonthly[mStaffKey]) {
+                  staffAdvanceMonthly[mStaffKey] = { month: monthKey, staffName: sName, count: 0, totalAmount: 0, dates: [] };
+                }
+                staffAdvanceMonthly[mStaffKey].count += 1;
+                staffAdvanceMonthly[mStaffKey].totalAmount += amt;
+                if (!staffAdvanceMonthly[mStaffKey].dates.includes(dateStr)) {
+                  staffAdvanceMonthly[mStaffKey].dates.push(dateStr);
+                }
+
+                if (!staffAdvanceOverall[sName]) {
+                  staffAdvanceOverall[sName] = { staffName: sName, count: 0, totalAmount: 0 };
+                }
+                staffAdvanceOverall[sName].count += 1;
+                staffAdvanceOverall[sName].totalAmount += amt;
+              }
+            });
+          } else if ((r.expenses || 0) > 0) {
+            const amt = parseFloat(r.expenses) || 0;
+            dailyExpenseRows.push([
+              csvEscape(dateStr),
+              csvEscape(monthKey),
+              csvEscape('Misc (Unitemized)'),
+              csvEscape('Legacy / Unitemized'),
+              amt
+            ]);
+
+            const key = `${monthKey}||Misc (Unitemized)`;
+            if (!categoryMonthly[key]) {
+              categoryMonthly[key] = { month: monthKey, category: 'Misc (Unitemized)', entriesCount: 0, totalAmount: 0, staffNames: [] };
+            }
+            categoryMonthly[key].entriesCount += 1;
+            categoryMonthly[key].totalAmount += amt;
+          }
+        });
+
+        csvContent += `"SECTION 1: DAILY ITEM-WISE & NAME-WISE EXPENSES LEDGER"\n`;
+        const dailyHeaders = ["Date", "Month (YYYY-MM)", "Expense Category", "Staff Name / Item Detail", "Expense Amount (INR)"];
+        csvContent += dailyHeaders.join(",") + "\n";
+
+        if (dailyExpenseRows.length > 0) {
+          dailyExpenseRows.forEach(row => {
+            csvContent += row.join(",") + "\n";
+          });
+        } else {
+          csvContent += `"No daily expense entries recorded."\n`;
+        }
+
+        csvContent += "\n\n";
+        csvContent += `"SECTION 2: MONTHLY CATEGORY-WISE EXPENSES SUMMARY"\n`;
+        const monthlyHeaders = ["Month (YYYY-MM)", "Expense Category", "Entries Count", "Total Expense Amount (INR)", "Staff Advance Recipients / Remarks"];
+        csvContent += monthlyHeaders.join(",") + "\n";
+
+        const monthlyKeys = Object.keys(categoryMonthly).sort();
+        if (monthlyKeys.length > 0) {
+          monthlyKeys.forEach(key => {
+            const item = categoryMonthly[key];
+            const staffStr = item.staffNames.length > 0 ? item.staffNames.join('; ') : '';
+            csvContent += [
+              csvEscape(item.month),
+              csvEscape(item.category),
+              item.entriesCount,
+              item.totalAmount,
+              csvEscape(staffStr)
+            ].join(",") + "\n";
+          });
+        } else {
+          csvContent += `"No monthly expense summary data available."\n`;
+        }
+
+        csvContent += "\n\n";
+        csvContent += `"SECTION 3: STAFF ADVANCE - MONTHLY NAME-WISE SUMMARY"\n`;
+        csvContent += ["Month (YYYY-MM)", "Staff Member Name", "Advance Count", "Total Staff Advance (INR)", "Dates Taken"].join(",") + "\n";
+
+        const mStaffKeys = Object.keys(staffAdvanceMonthly).sort();
+        if (mStaffKeys.length > 0) {
+          mStaffKeys.forEach(key => {
+            const item = staffAdvanceMonthly[key];
+            csvContent += [
+              csvEscape(item.month),
+              csvEscape(item.staffName),
+              item.count,
+              item.totalAmount,
+              csvEscape(item.dates.join('; '))
+            ].join(",") + "\n";
+          });
+        } else {
+          csvContent += `"No Staff Advance entries recorded."\n`;
+        }
+
+        csvContent += "\n\n";
+        csvContent += `"SECTION 4: STAFF ADVANCE - OVERALL CUMULATIVE NAME-WISE TOTALS"\n`;
+        csvContent += ["Staff Member Name", "Total Advance Entries", "Cumulative Staff Advance (INR)"].join(",") + "\n";
+
+        const oStaffKeys = Object.keys(staffAdvanceOverall).sort();
+        if (oStaffKeys.length > 0) {
+          oStaffKeys.forEach(key => {
+            const item = staffAdvanceOverall[key];
+            csvContent += [
+              csvEscape(item.staffName),
+              item.count,
+              item.totalAmount
+            ].join(",") + "\n";
+          });
+        } else {
+          csvContent += `"No cumulative Staff Advance data available."\n`;
+        }
+
+        csvContent += "\n\n";
+        csvContent += `"SECTION 5: BUY CHICKEN - MONTHLY SUMMARY (TOTAL WEIGHT & TOTAL PRICE)"\n`;
+        csvContent += ["Month (YYYY-MM)", "Days Purchased", "Total Chicken Weight (kg)", "Total Chicken Price (INR)"].join(",") + "\n";
+
+        const cMonthKeys = Object.keys(chickenMonthly).sort();
+        if (cMonthKeys.length > 0) {
+          let grandWeight = 0;
+          let grandPrice = 0;
+          cMonthKeys.forEach(key => {
+            const item = chickenMonthly[key];
+            grandWeight += item.totalWeight;
+            grandPrice += item.totalPrice;
+            csvContent += [
+              csvEscape(item.month),
+              item.daysCount,
+              Number(item.totalWeight.toFixed(2)),
+              item.totalPrice
+            ].join(",") + "\n";
+          });
+          csvContent += [
+            csvEscape("GRAND TOTAL"),
+            "",
+            Number(grandWeight.toFixed(2)),
+            grandPrice
+          ].join(",") + "\n";
+        } else {
+          csvContent += `"No Buy Chicken entries recorded."\n`;
+        }
+
+        csvContent += "\n\n";
+        csvContent += `"SECTION 6: BUY CHICKEN - DAILY WEIGHT & PRICE LOG"\n`;
+        csvContent += ["Date", "Month (YYYY-MM)", "Chicken Weight (kg)", "Chicken Price (INR)"].join(",") + "\n";
+
+        if (chickenDailyRows.length > 0) {
+          chickenDailyRows.forEach(row => {
+            csvContent += row.join(",") + "\n";
+          });
+        } else {
+          csvContent += `"No daily Buy Chicken entries recorded."\n`;
+        }
+      }
+
+      const blob = new Blob(["\uFEFF" + csvContent], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.setAttribute('href', url);
+      link.setAttribute('download', filename);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      showToast(`Exported ${type} Excel report with itemized details.`, 'success');
+    }
+
+    function handleExcelImport(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+
+      const parseCSVLine = (line) => {
+        const result = [];
+        let cur = '';
+        let inQuotes = false;
+        for (let i = 0; i < line.length; i++) {
+          const ch = line[i];
+          if (ch === '"') {
+            if (inQuotes && line[i + 1] === '"') {
+              cur += '"';
+              i++;
+            } else {
+              inQuotes = !inQuotes;
+            }
+          } else if (ch === ',' && !inQuotes) {
+            result.push(cur);
+            cur = '';
+          } else {
+            cur += ch;
+          }
+        }
+        result.push(cur);
+        return result;
+      };
+
+      const reader = new FileReader();
+      reader.onload = async function(e) {
+        const text = e.target.result.replace(/^\uFEFF/, '');
+        const lines = text.split(/\r?\n/);
+        if (lines.length < 2) {
+          showToast('Invalid CSV format.', 'error');
+          return;
+        }
+
+        const records = [...getRecords(true)];
+        const touchedRecords = [];
+        let importedCount = 0;
+
+        for (let i = 1; i < lines.length; i++) {
+          const line = lines[i].trim();
+          if (!line) continue;
+          if (line.includes('DETAILED ITEM & NAME-WISE LEDGER')) break;
+
+          const cols = parseCSVLine(line);
+          if (cols.length >= 15) {
+            const date = cols[0].replace(/"/g, '').trim();
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+
+            const liquor = parseFloat(cols[1]) || 0;
+            const food = parseFloat(cols[2]) || 0;
+            const foodCart = parseFloat(cols[3]) || 0;
+            const whiskeySeat = parseFloat(cols[4]) || 0;
+            const beerSeat = parseFloat(cols[5]) || 0;
+            const cabin = parseFloat(cols[6]) || 0;
+            const beverage = parseFloat(cols[7]) || 0;
+            const discount = parseFloat(cols[8]) || 0;
+            const gross = parseFloat(cols[9]) || 0;
+            const actual = parseFloat(cols[10]) || 0;
+            const upi1 = parseFloat(cols[11]) || 0;
+            const upi2 = parseFloat(cols[12]) || 0;
+            const upi3 = parseFloat(cols[13]) || 0;
+            const upiSwipe = parseFloat(cols[14]) || 0;
+            const upiTotal = parseFloat(cols[15]) || (upi1 + upi2 + upi3 + upiSwipe);
+            const credit = parseFloat(cols[16]) || 0;
+            const collection = parseFloat(cols[17]) || 0;
+            const expenses = parseFloat(cols[19]) || 0;
+            const cashTaken = parseFloat(cols[20]) || 0;
+            const opening = parseFloat(cols[21]) || 0;
+            const closing = parseFloat(cols[22]) || 0;
+            const expectedDrawer = parseFloat(cols[25]) || 0;
+            const diff = parseFloat(cols[26]) || 0;
+
+            const creditItems = [];
+            if (cols[27] && cols[27].trim()) {
+              cols[27].split(';').forEach(part => {
+                const match = part.trim().match(/^(.+?)\s*-\s*(.+?):\s*₹?([\d.]+)$/);
+                if (match) {
+                  creditItems.push({ type: match[1].trim(), name: match[2].trim(), amount: parseFloat(match[3]) || 0 });
+                }
+              });
+            }
+
+            const collectionItems = [];
+            if (cols[28] && cols[28].trim()) {
+              cols[28].split(';').forEach(part => {
+                const match = part.trim().match(/^(.+?)\s*-\s*(.+?):\s*₹?([\d.]+)$/);
+                if (match) {
+                  collectionItems.push({ type: match[1].trim(), name: match[2].trim(), amount: parseFloat(match[3]) || 0 });
+                }
+              });
+            }
+
+            const expenseItems = [];
+            if (cols[29] && cols[29].trim()) {
+              cols[29].split(';').forEach(part => {
+                const staffMatch = part.trim().match(/^(.+?)\s*\((.+?)\):\s*₹?([\d.]+)$/);
+                if (staffMatch) {
+                  expenseItems.push({ category: staffMatch[1].trim(), staffName: staffMatch[2].trim(), amount: parseFloat(staffMatch[3]) || 0 });
+                } else {
+                  const basicMatch = part.trim().match(/^(.+?):\s*₹?([\d.]+)$/);
+                  if (basicMatch && !basicMatch[1].startsWith('Unspecified')) {
+                    expenseItems.push({ category: basicMatch[1].trim(), staffName: '', amount: parseFloat(basicMatch[2]) || 0 });
+                  }
+                }
+              });
+            }
+
+            const cashTakenItems = [];
+            if (cols[30] && cols[30].trim()) {
+              cols[30].split(';').forEach(part => {
+                const ctMatch = part.trim().match(/^(.+?)\s*-\s*(.+?)(?:\s*\((.+?)\))?:\s*₹?([\d.]+)$/);
+                if (ctMatch) {
+                  const rawName = ctMatch[1].trim();
+                  const isKnown = ["Digu", "Koka", "Chetan", "Rohit"].includes(rawName);
+                  cashTakenItems.push({
+                    owner: isKnown ? rawName : "Others",
+                    customName: isKnown ? "" : (rawName === "Others" ? "" : rawName),
+                    displayName: rawName,
+                    purpose: ctMatch[2].trim(),
+                    remarks: (ctMatch[3] || "").trim(),
+                    amount: parseFloat(ctMatch[4]) || 0
+                  });
+                }
+              });
+            }
+
+            const existingIndex = records.findIndex(r => r.date === date);
+            const newRec = {
+              id: existingIndex !== -1 ? records[existingIndex].id : ('imp_' + Date.now() + '_' + i),
+              date, liquor, food, foodCart, whiskeySeat, beerSeat, cabin, beverage, discount,
+              gross, actual, upi1, upi2, upi3, upiSwipe, upiTotal, credit, collection,
+              creditItems, collectionItems, expenses, cashTaken, cashTakenItems, opening, closing,
+              netCashIn: actual - upiTotal - credit + collection,
+              formulaNetCash: (collection + expenses) - opening,
+              expectedDrawer, diff, coins: {}, notes: {}, highNotesSum: 0,
+              totalDenom: closing + cashTaken, physicalStock: closing, expenseItems
+            };
+
+            if (existingIndex !== -1) {
+              records[existingIndex] = newRec;
+            } else {
+              records.push(newRec);
+            }
+            touchedRecords.push(newRec);
+            importedCount++;
+          }
+        }
+
+        persistLocalCache(records);
+        loadHistory();
+        if (touchedRecords.length > 0) {
+          await upsertManyRecordsToCloud(touchedRecords);
+        }
+        showToast(`Imported & synced ${importedCount} records from Excel/CSV!`, 'success');
+        event.target.value = '';
+      };
+      reader.readAsText(file);
+    }
+
+    function downloadImportTemplate() {
+      const headers = [
+        "Date", "Liquor", "Food", "Food Cart", "Whiskey Seating",
+        "Beer Seating", "Cabin Charge", "Beverages", "Discount",
+        "Gross Revenue", "Actual Sales", "UPI 1", "UPI 2",
+        "UPI 3", "UPI Swipe", "Total UPI", "Cash Credit",
+        "Cash Collection", "Formula Net Cash", "Expenses", "Cash Taken",
+        "Opening Cash", "Closing Cash", "Physical Stock", "High Notes Sum",
+        "Expected Drawer", "Surplus/Deficit"
+      ];
+      
+      const sampleRow = [
+        `"${new Date().toISOString().slice(0, 10)}"`, 5000, 2000, 500, 200,
+        150, 300, 400, 100,
+        8550, 8450, 1000, 1000,
+        500, 500, 3000, 500,
+        200, 1200, 300, 1000,
+        2000, 4850, 5850, 4000,
+        5050, -200
+      ];
+
+      const csvContent = headers.join(",") + "\n" + sampleRow.join(",") + "\n";
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.setAttribute('href', url);
+      link.setAttribute('download', 'Sales_Import_Template.csv');
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      showToast('CSV Template downloaded.', 'info');
+    }
+
+    window.onload = async function() {
+      setExpenseItemsData([]);
+      setCreditItemsData([]);
+      setCollectionItemsData([]);
+      setCashTakenItemsData([]);
+      autoPopulateOpeningBalance();
+      calculateDenominations();
+      calculate();
+      loadHistory();
+
+      await syncWithCloud(false);
+      subscribeToRealtimeChanges();
+    };
+  </script>
+</body>
+</html>
