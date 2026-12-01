@@ -8,8 +8,6 @@
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- FontAwesome Icons -->
   <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
-  <!-- Supabase JS SDK -->
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <style>
     /* Custom Scrollbar */
     ::-webkit-scrollbar {
@@ -27,6 +25,7 @@
       background: #94a3b8;
     }
 
+    /* Blink alert animation for active owner cash taken entries */
     @keyframes blinkAlert {
       0%, 100% {
         opacity: 1;
@@ -44,6 +43,25 @@
       animation: blinkAlert 1.2s infinite ease-in-out;
     }
 
+    /* Blink alert animation for staff leave days in saved records log */
+    @keyframes blinkLeaveDays {
+      0%, 100% {
+        opacity: 1;
+        transform: scale(1);
+        box-shadow: 0 0 0 0 rgba(13, 148, 136, 0.45);
+      }
+      50% {
+        opacity: 0.4;
+        transform: scale(1.03);
+        box-shadow: 0 0 10px 2px rgba(13, 148, 136, 0.25);
+      }
+    }
+
+    .blink-leave-days {
+      animation: blinkLeaveDays 1.15s infinite ease-in-out;
+    }
+
+    /* Print layout rules */
     @media print {
       body * { visibility: hidden; }
       #print-section, #print-section * { visibility: visible; }
@@ -55,7 +73,7 @@
 </head>
 <body class="bg-slate-100 text-slate-800 min-h-screen font-sans antialiased pb-12 selection:bg-amber-400 selection:text-slate-900">
 
-  <!-- Toast Notification Banner (Replaces native alert/confirm) -->
+  <!-- Toast Notification Banner (Replaces native alert) -->
   <div id="toastBanner" class="fixed bottom-5 right-5 z-50 hidden max-w-sm bg-slate-900 text-white px-4 py-3 rounded-2xl shadow-xl border border-slate-700 flex items-center space-x-3 text-xs font-semibold transition-all">
     <i id="toastIcon" class="fa-solid fa-circle-info text-amber-400 text-base"></i>
     <span id="toastMessage">Notification</span>
@@ -76,7 +94,7 @@
     </div>
   </div>
 
-  <!-- Light UI Header -->
+  <!-- Top Navigation Header -->
   <header class="bg-white/90 backdrop-blur-md border-b border-slate-200 sticky top-0 z-40 shadow-sm">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex flex-col md:flex-row justify-between items-center gap-4">
       <div class="flex items-center space-x-3.5 w-full md:w-auto justify-between md:justify-start">
@@ -85,18 +103,14 @@
             <i class="fa-solid fa-champagne-glasses"></i>
           </div>
           <div>
-            <h1 class="text-base font-extrabold tracking-wide text-slate-900 flex items-center gap-2 flex-wrap">
+            <h1 class="text-base font-extrabold tracking-wide text-slate-900 flex items-center gap-2">
               <span>Daily POS & Sales Portal</span>
               <span class="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300">Pro Audit</span>
-              <span id="cloudSyncBadge" class="text-[10px] font-bold tracking-wider px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 flex items-center gap-1">
-                <i class="fa-solid fa-cloud-arrow-up text-[10px]"></i>
-                <span>Cloud Sync: Connecting...</span>
-              </span>
             </h1>
             <p class="text-xs text-slate-500 font-medium">Liquor, Food, Seating & Counter Cash Reconciliation (INR ₹)</p>
           </div>
         </div>
-        <!-- Status Indicator Badge -->
+        <!-- Status Indicator Badge when Editing -->
         <span id="editingBadge" class="hidden bg-amber-100 text-amber-800 border border-amber-300 text-xs px-3 py-1 rounded-full font-semibold animate-pulse shadow-sm">
           <i class="fa-solid fa-pen-to-square mr-1 text-amber-600"></i> Editing Entry
         </span>
@@ -107,12 +121,7 @@
           <input type="date" id="trackerDate" class="bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-1.5 text-xs font-bold text-amber-700 focus:outline-none focus:ring-2 focus:ring-amber-500 shadow-sm">
         </div>
 
-        <button onclick="syncWithCloud(true)" class="bg-sky-600 hover:bg-sky-700 text-white px-3 py-1.5 rounded-xl text-xs font-semibold transition flex items-center space-x-1.5 shadow-sm active:scale-95" title="Sync Now with Supabase Cloud">
-          <i class="fa-solid fa-rotate"></i>
-          <span>Sync Cloud</span>
-        </button>
-
-        <!-- Excel Import / Export & Backup Buttons -->
+        <!-- Excel Template & Import -->
         <div class="flex items-center space-x-1.5">
           <button onclick="downloadImportTemplate()" class="bg-slate-700 hover:bg-slate-600 text-slate-200 px-3 py-1.5 rounded-xl text-xs font-semibold transition flex items-center space-x-1.5 shadow-sm active:scale-95" title="Download Excel Import CSV Template">
             <i class="fa-solid fa-file-arrow-down text-amber-400"></i>
@@ -125,7 +134,7 @@
           </label>
         </div>
 
-        <!-- Auto-Backup & Restore Controls -->
+        <!-- JSON Backup & Restore Controls -->
         <div class="flex items-center space-x-1.5 bg-slate-200 p-1 rounded-xl border border-slate-300">
           <button onclick="exportJSONBackup()" class="bg-slate-700 hover:bg-slate-800 text-white px-2.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center space-x-1 shadow-sm" title="Download Full JSON Backup">
             <i class="fa-solid fa-download text-amber-400"></i>
@@ -143,7 +152,7 @@
           <span>Reset</span>
         </button>
 
-        <!-- Prominent Excel Export Action Buttons -->
+        <!-- CSV / Excel Report Export Buttons -->
         <div class="flex items-center space-x-1.5 bg-slate-50 p-1 rounded-xl border border-slate-200 flex-wrap gap-y-1">
           <button onclick="exportToCSV('daily')" class="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center space-x-1.5 shadow-sm active:scale-95" title="Export Granular Daily Report">
             <i class="fa-solid fa-calendar-day"></i>
@@ -165,6 +174,10 @@
             <i class="fa-solid fa-receipt"></i>
             <span>Expense Excel</span>
           </button>
+          <button onclick="exportToCSV('leave')" class="bg-teal-600 hover:bg-teal-700 text-white px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center space-x-1.5 shadow-sm active:scale-95" title="Export Daily & Monthly Staff Leave Report">
+            <i class="fa-solid fa-user-clock"></i>
+            <span>Leave Excel</span>
+          </button>
         </div>
       </div>
     </div>
@@ -172,7 +185,7 @@
 
   <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
 
-    <!-- Glowing KPI Summary Cards Header -->
+    <!-- KPI Summary Cards Header -->
     <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-3">
       <div class="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-sm hover:border-slate-300 transition-all">
         <p class="text-[11px] text-slate-500 font-semibold tracking-wide uppercase">Total Gross Sales</p>
@@ -478,7 +491,7 @@
                 <span class="text-[11px] font-bold text-blue-700 uppercase tracking-wider">UPI Sales (4 Channels)</span>
                 <span id="upiSubtotalDisplay" class="text-[11px] font-semibold text-blue-600">Total: ₹0</span>
               </div>
-              
+
               <div class="relative">
                 <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-400 font-medium text-xs">UPI 1</span>
                 <input type="number" id="upi1" min="0" class="calc-input w-full bg-white border border-slate-300 rounded-md pl-14 pr-3 py-1.5 text-slate-900 font-medium focus:ring-2 focus:ring-blue-500 focus:outline-none" placeholder="QR / GPay (₹)">
@@ -544,7 +557,7 @@
               </div>
             </div>
 
-            <!-- Outflows: Expenses & Cash Taken -->
+            <!-- Outflows: Daily Expenses -->
             <div class="space-y-2 bg-slate-50 p-3 rounded-xl border border-slate-200">
               <div class="flex justify-between items-center">
                 <label class="block font-semibold text-rose-700 text-xs">Daily Expenses Breakdown (₹)</label>
@@ -567,7 +580,7 @@
               <input type="hidden" id="dailyExpenses" value="0">
             </div>
 
-            <!-- Standalone Buy Chicken Memo (Not connected to cash/sales formulas) -->
+            <!-- Standalone Buy Chicken Memo -->
             <div class="bg-orange-50/70 p-3 rounded-xl border border-orange-200 space-y-2">
               <div class="flex justify-between items-center">
                 <label class="block font-bold text-orange-800 text-xs flex items-center space-x-1.5">
@@ -591,6 +604,27 @@
                     <input type="number" id="chickenPrice" min="0" step="1" class="w-full bg-white border border-orange-300 rounded-lg pl-6 pr-2.5 py-1.5 text-orange-800 font-bold focus:ring-2 focus:ring-orange-500 focus:outline-none" placeholder="0">
                   </div>
                 </div>
+              </div>
+            </div>
+
+            <!-- Staff Leave Details Log -->
+            <div class="bg-teal-50/70 p-3 rounded-xl border border-teal-200 space-y-2">
+              <div class="flex justify-between items-center">
+                <label class="block font-bold text-teal-800 text-xs flex items-center space-x-1.5">
+                  <i class="fa-solid fa-user-clock text-teal-600"></i>
+                  <span>Staff Leave Details</span>
+                </label>
+                <button type="button" onclick="addStaffLeaveRow()" class="bg-teal-100 hover:bg-teal-200 text-teal-800 text-[11px] font-bold px-2.5 py-0.5 rounded-lg border border-teal-300 transition flex items-center space-x-1">
+                  <i class="fa-solid fa-plus text-[10px]"></i>
+                  <span>Add Leave</span>
+                </button>
+              </div>
+              <div id="staffLeaveRowsContainer" class="space-y-2 max-h-44 overflow-y-auto pr-1">
+                <!-- Dynamic Staff Leave Rows Injected Here -->
+              </div>
+              <div class="flex justify-between items-center text-[11px] pt-1 border-t border-teal-200">
+                <span class="text-slate-600 font-medium">Staff on Leave Today:</span>
+                <span id="staffLeaveCountDisplay" class="font-bold text-teal-700">0 Staff (0 Days)</span>
               </div>
             </div>
 
@@ -747,14 +781,14 @@
 
     <!-- SAVED RECORDS TABLE & HISTORY LOG -->
     <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
-      
+
       <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b border-slate-100 pb-4">
         <div>
           <h2 class="text-sm font-bold text-slate-800 flex items-center space-x-2">
             <i class="fa-solid fa-database text-amber-600"></i>
-            <span>Saved Records Log (Full INR Breakdown — Cloud Synced)</span>
+            <span>Saved Records Log (Full INR Breakdown)</span>
           </h2>
-          <p class="text-xs text-slate-500">View, search, edit, update, or inspect all saved daily reports in real time</p>
+          <p class="text-xs text-slate-500">View, search, edit, update, or inspect all saved daily reports</p>
         </div>
 
         <div class="flex items-center space-x-2 w-full sm:w-auto">
@@ -766,7 +800,7 @@
         </div>
       </div>
 
-      <!-- Active Pending Non-Staff Credit Summary Strip (Auto-omits cleared names) -->
+      <!-- Active Pending Non-Staff Credit Summary Strip -->
       <div id="pendingNonStaffCreditBanner" class="hidden bg-rose-50 border border-rose-200 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
         <div class="flex items-center space-x-2">
           <span class="bg-rose-600 text-white px-2 py-0.5 rounded-md font-bold text-[10px] uppercase tracking-wider">Active Pending Credit (Non-Staff)</span>
@@ -779,7 +813,7 @@
 
       <!-- Table Container -->
       <div class="overflow-x-auto rounded-xl border border-slate-200">
-        <table class="w-full text-left text-xs text-slate-700 min-w-[1820px]">
+        <table class="w-full text-left text-xs text-slate-700 min-w-[1980px]">
           <thead class="bg-slate-100 uppercase text-[10px] font-bold text-slate-600 tracking-wider">
             <tr>
               <th class="p-3 sticky left-0 bg-slate-100 z-10 border-r border-slate-200">Date</th>
@@ -804,6 +838,7 @@
               <th class="p-3 text-amber-700 font-bold">High Notes (100/200/500) (₹)</th>
               <th class="p-3 text-rose-600">Expenses (₹)</th>
               <th class="p-3 bg-orange-50 text-orange-800 font-bold border-x border-orange-200">Buy Chicken (Wt / Price)</th>
+              <th class="p-3 bg-teal-50 text-teal-800 font-bold border-x border-teal-200">Staff Leave Details</th>
               <th class="p-3 text-indigo-700">Cash Taken (₹ & Details)</th>
               <th class="p-3 text-purple-700 font-bold">Physical Stock (₹)</th>
               <th class="p-3">Opening (₹)</th>
@@ -858,218 +893,7 @@
   </div>
 
   <script>
-    // =========================================================================
-    // SUPABASE CLOUD STORAGE & REAL-TIME SYNC CONFIGURATION
-    // Project ID: akotpoephfxojlklvrta
-    // API Key: sb_publishable_JgOm2NZaxKzyLcjUj-Wi5w_H4UXB9cy
-    // =========================================================================
-    const SUPABASE_PROJECT_ID = 'akotpoephfxojlklvrta';
-    const SUPABASE_URL = `https://${SUPABASE_PROJECT_ID}.supabase.co`;
-    const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_JgOm2NZaxKzyLcjUj-Wi5w_H4UXB9cy';
-    const SUPABASE_TABLE = 'sales_records';
-
-    const supabaseClient = (window.supabase && typeof window.supabase.createClient === 'function')
-      ? window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
-          realtime: { params: { eventsPerSecond: 10 } }
-        })
-      : null;
-
-    let realtimeChannel = null;
-    let isCloudSyncing = false;
-
-    function updateSyncBadge(statusText, mode = 'syncing') {
-      const badge = document.getElementById('cloudSyncBadge');
-      if (!badge) return;
-      if (mode === 'live') {
-        badge.className = 'text-[10px] font-bold tracking-wider px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 flex items-center gap-1';
-        badge.innerHTML = `<i class="fa-solid fa-circle text-[7px] text-emerald-600 animate-pulse"></i><span>${statusText}</span>`;
-      } else if (mode === 'error') {
-        badge.className = 'text-[10px] font-bold tracking-wider px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-300 flex items-center gap-1';
-        badge.innerHTML = `<i class="fa-solid fa-triangle-exclamation text-[10px]"></i><span>${statusText}</span>`;
-      } else {
-        badge.className = 'text-[10px] font-bold tracking-wider px-2 py-0.5 rounded-full bg-sky-100 text-sky-800 border border-sky-300 flex items-center gap-1';
-        badge.innerHTML = `<i class="fa-solid fa-cloud-arrow-up text-[10px]"></i><span>${statusText}</span>`;
-      }
-    }
-
-    function persistLocalCache(records) {
-      const sorted = [...(records || [])].sort((a, b) => new Date(b.date) - new Date(a.date));
-      localStorage.setItem('pos_sales_records', JSON.stringify(sorted));
-      localStorage.setItem('pos_sales_records_autobackup', JSON.stringify({
-        timestamp: new Date().toISOString(),
-        records: sorted
-      }));
-      cachedRecords = sorted;
-      return sorted;
-    }
-
-    async function upsertRecordToCloud(record) {
-      if (!supabaseClient) return { ok: false, error: 'Supabase client unavailable' };
-      try {
-        const { error } = await supabaseClient
-          .from(SUPABASE_TABLE)
-          .upsert({
-            id: record.id,
-            date: record.date,
-            record_data: record,
-            updated_at: new Date().toISOString()
-          }, { onConflict: 'id' });
-        if (error) throw error;
-        return { ok: true };
-      } catch (err) {
-        console.error('Supabase upsert error:', err);
-        return { ok: false, error: err.message || 'Cloud save failed' };
-      }
-    }
-
-    async function upsertManyRecordsToCloud(recordsList) {
-      if (!supabaseClient || !Array.isArray(recordsList) || recordsList.length === 0) return { ok: false };
-      try {
-        const payload = recordsList.map(r => ({
-          id: r.id,
-          date: r.date,
-          record_data: r,
-          updated_at: new Date().toISOString()
-        }));
-        const { error } = await supabaseClient
-          .from(SUPABASE_TABLE)
-          .upsert(payload, { onConflict: 'id' });
-        if (error) throw error;
-        return { ok: true };
-      } catch (err) {
-        console.error('Supabase bulk upsert error:', err);
-        return { ok: false, error: err.message || 'Bulk cloud sync failed' };
-      }
-    }
-
-    async function deleteRecordFromCloud(id) {
-      if (!supabaseClient) return { ok: false };
-      try {
-        const { error } = await supabaseClient
-          .from(SUPABASE_TABLE)
-          .delete()
-          .eq('id', id);
-        if (error) throw error;
-        return { ok: true };
-      } catch (err) {
-        console.error('Supabase delete error:', err);
-        return { ok: false, error: err.message || 'Cloud delete failed' };
-      }
-    }
-
-    async function syncWithCloud(showFeedback = false) {
-      if (!supabaseClient || isCloudSyncing) return;
-      isCloudSyncing = true;
-      updateSyncBadge('Cloud Sync: Syncing...', 'syncing');
-
-      try {
-        const { data, error } = await supabaseClient
-          .from(SUPABASE_TABLE)
-          .select('id, date, record_data, updated_at')
-          .order('date', { ascending: false });
-
-        if (error) throw error;
-
-        const cloudRecords = (data || [])
-          .map(row => row.record_data)
-          .filter(Boolean);
-
-        const localRecords = getRecords(true);
-
-        // If cloud has records, merge with any local-only records and push local-only ones up
-        if (cloudRecords.length > 0) {
-          const mapById = new Map();
-          cloudRecords.forEach(r => { if (r && r.id) mapById.set(r.id, r); });
-
-          const localOnly = [];
-          localRecords.forEach(r => {
-            if (r && r.id && !mapById.has(r.id)) {
-              mapById.set(r.id, r);
-              localOnly.push(r);
-            }
-          });
-
-          if (localOnly.length > 0) {
-            await upsertManyRecordsToCloud(localOnly);
-          }
-
-          persistLocalCache(Array.from(mapById.values()));
-          renderTable(cachedRecords);
-          autoPopulateOpeningBalance();
-          calculate();
-        } else if (localRecords.length > 0) {
-          // Seed cloud with existing local records on first sync
-          await upsertManyRecordsToCloud(localRecords);
-        }
-
-        updateSyncBadge('Cloud Sync: Live', 'live');
-        if (showFeedback) {
-          showToast('Synced with Supabase Cloud!', 'success');
-        }
-      } catch (err) {
-        console.error('Supabase fetch error:', err);
-        updateSyncBadge('Cloud Sync: Offline / Check Table', 'error');
-        if (showFeedback) {
-          showToast(`Cloud sync issue: ${err.message || 'Check sales_records table & RLS'}`, 'error');
-        }
-      } finally {
-        isCloudSyncing = false;
-      }
-    }
-
-    function subscribeToRealtimeChanges() {
-      if (!supabaseClient) return;
-      if (realtimeChannel) {
-        supabaseClient.removeChannel(realtimeChannel);
-      }
-
-      realtimeChannel = supabaseClient
-        .channel('public:sales_records_realtime')
-        .on(
-          'postgres_changes',
-          { event: '*', schema: 'public', table: SUPABASE_TABLE },
-          (payload) => {
-            let current = [...getRecords(true)];
-            const eventType = payload.eventType;
-
-            if (eventType === 'INSERT' || eventType === 'UPDATE') {
-              const incoming = payload.new && payload.new.record_data ? payload.new.record_data : null;
-              if (incoming && incoming.id) {
-                const idx = current.findIndex(r => r.id === incoming.id);
-                if (idx !== -1) {
-                  current[idx] = incoming;
-                } else {
-                  current.unshift(incoming);
-                }
-                persistLocalCache(current);
-                renderTable(cachedRecords);
-                autoPopulateOpeningBalance();
-                calculate();
-                showToast(`Live update from cloud (${incoming.date})`, 'info');
-              }
-            } else if (eventType === 'DELETE') {
-              const deletedId = payload.old && payload.old.id;
-              if (deletedId) {
-                current = current.filter(r => r.id !== deletedId);
-                persistLocalCache(current);
-                renderTable(cachedRecords);
-                autoPopulateOpeningBalance();
-                calculate();
-                showToast('A record was removed in real time.', 'info');
-              }
-            }
-          }
-        )
-        .subscribe((status) => {
-          if (status === 'SUBSCRIBED') {
-            updateSyncBadge('Cloud Sync: Live', 'live');
-          } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
-            updateSyncBadge('Cloud Sync: Reconnecting...', 'error');
-          }
-        });
-    }
-
-    // Custom Toast Notification (replaces alert)
+    // Toast Notification helper (replaces alert)
     let toastTimeout = null;
     function showToast(msg, type = 'info') {
       const banner = document.getElementById('toastBanner');
@@ -1092,7 +916,7 @@
       }, 3500);
     }
 
-    // Custom Confirmation Dialog (replaces confirm)
+    // Custom Confirmation Dialog helper (replaces confirm)
     function showConfirm(message, onConfirm) {
       const modal = document.getElementById('confirmModal');
       document.getElementById('confirmMessage').innerText = message;
@@ -1114,18 +938,19 @@
       cancelBtn.onclick = cleanup;
     }
 
-    // Initialize date to today
+    // Initialize date picker to today
     document.getElementById('trackerDate').valueAsDate = new Date();
 
     let cachedRecords = null;
     let isCalculating = false;
 
+    // Load records from localStorage with cache support
     function getRecords(forceRefresh = false) {
       if (!cachedRecords || forceRefresh) {
         try {
           const stored = localStorage.getItem('pos_sales_records');
           cachedRecords = stored ? JSON.parse(stored) : [];
-        } catch(e) {
+        } catch (e) {
           cachedRecords = [];
         }
       }
@@ -1142,11 +967,158 @@
     ];
 
     const STAFF_PRESET_NAMES = [
-      "Pinku",
+      "Ritu da",
       "Ritu cook",
-      "Bora cook",
-      "Rabha"
+      "Pankaj",
+      "Boa cook",
+      "Pinku",
+      "Sheru"
     ];
+
+    const STAFF_LEAVE_NAMES = [
+      "Ritu da",
+      "Ritu cook",
+      "Pankaj",
+      "Boa cook",
+      "Pinku",
+      "Sheru"
+    ];
+
+    const LEAVE_TYPES = [
+      "Full Day Leave",
+      "Half Day Leave",
+      "Sick Leave",
+      "Casual Leave",
+      "Emergency Leave"
+    ];
+
+    // Add a dynamic staff leave row with No. of Days support
+    function addStaffLeaveRow(staffName = "", leaveType = "Full Day Leave", remarks = "", days = "") {
+      const container = document.getElementById('staffLeaveRowsContainer');
+      if (!container) return;
+      const rowId = 'sleave_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4);
+
+      const row = document.createElement('div');
+      row.id = rowId;
+      row.className = "staffleave-row bg-white p-2 rounded-lg border border-teal-200 space-y-1.5 text-xs shadow-sm";
+
+      let staffOptionsHTML = '<option value="">-- Select Staff --</option>';
+      STAFF_LEAVE_NAMES.forEach(s => {
+        const sel = s === staffName ? 'selected' : '';
+        staffOptionsHTML += `<option value="${s}" ${sel}>${s}</option>`;
+      });
+      const isCustom = staffName && !STAFF_LEAVE_NAMES.includes(staffName);
+      staffOptionsHTML += `<option value="CUSTOM" ${isCustom ? 'selected' : ''}>Other / Custom</option>`;
+
+      let leaveTypeHTML = '';
+      LEAVE_TYPES.forEach(lt => {
+        const sel = lt === leaveType ? 'selected' : '';
+        leaveTypeHTML += `<option value="${lt}" ${sel}>${lt}</option>`;
+      });
+
+      const resolvedDays = (days !== "" && days !== null && days !== undefined && !isNaN(parseFloat(days)))
+        ? parseFloat(days)
+        : (leaveType === "Half Day Leave" ? 0.5 : 1);
+
+      row.innerHTML = `
+        <div class="flex items-center space-x-1.5">
+          <select onchange="handleStaffLeaveNameChange('${rowId}')" class="sl-name-select bg-slate-50 border border-slate-300 rounded-md p-1.5 text-teal-900 font-bold w-[38%] focus:ring-1 focus:ring-teal-500 focus:outline-none">
+            ${staffOptionsHTML}
+          </select>
+          <select onchange="handleStaffLeaveTypeChange('${rowId}')" class="sl-type bg-slate-50 border border-slate-300 rounded-md p-1.5 text-slate-800 font-semibold w-[36%] focus:ring-1 focus:ring-teal-500 focus:outline-none">
+            ${leaveTypeHTML}
+          </select>
+          <div class="relative w-[20%]" title="No. of Days">
+            <input type="number" min="0.5" step="0.5" value="${resolvedDays}" oninput="updateStaffLeaveCount()" class="sl-days w-full bg-teal-50 border border-teal-300 rounded-md px-1.5 py-1.5 text-teal-900 font-extrabold text-center focus:ring-1 focus:ring-teal-500 focus:outline-none" placeholder="1">
+          </div>
+          <button type="button" onclick="removeStaffLeaveRow('${rowId}')" class="text-slate-400 hover:text-rose-600 p-1 transition" title="Remove Leave Entry">
+            <i class="fa-solid fa-xmark"></i>
+          </button>
+        </div>
+        <div class="flex items-center space-x-1.5">
+          <input type="text" value="${isCustom ? staffName : ''}" oninput="updateStaffLeaveCount()" class="sl-custom-name ${isCustom ? '' : 'hidden'} bg-amber-50 border border-amber-300 rounded-md px-2 py-1 text-amber-900 font-semibold w-[44%] placeholder-amber-500 focus:outline-none focus:ring-1 focus:ring-amber-500 text-[11px]" placeholder="Enter Staff Name">
+          <input type="text" value="${remarks}" oninput="updateStaffLeaveCount()" class="sl-remarks bg-slate-50 border border-slate-300 rounded-md px-2 py-1 text-slate-700 flex-1 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-teal-500 text-[11px]" placeholder="Leave reason / remarks (optional)">
+          <span class="text-[10px] text-teal-700 font-bold whitespace-nowrap">Days</span>
+        </div>
+      `;
+
+      container.appendChild(row);
+      updateStaffLeaveCount();
+    }
+
+    function handleStaffLeaveTypeChange(rowId) {
+      const row = document.getElementById(rowId);
+      if (!row) return;
+      const leaveType = row.querySelector('.sl-type')?.value || 'Full Day Leave';
+      const daysInput = row.querySelector('.sl-days');
+      if (daysInput) {
+        daysInput.value = leaveType === 'Half Day Leave' ? 0.5 : 1;
+      }
+      updateStaffLeaveCount();
+    }
+
+    function handleStaffLeaveNameChange(rowId) {
+      const row = document.getElementById(rowId);
+      if (!row) return;
+      const sel = row.querySelector('.sl-name-select').value;
+      const customInput = row.querySelector('.sl-custom-name');
+      if (sel === 'CUSTOM') {
+        customInput.classList.remove('hidden');
+        customInput.focus();
+      } else {
+        customInput.classList.add('hidden');
+        customInput.value = '';
+      }
+      updateStaffLeaveCount();
+    }
+
+    function removeStaffLeaveRow(rowId) {
+      const row = document.getElementById(rowId);
+      if (row) {
+        row.remove();
+        updateStaffLeaveCount();
+      }
+    }
+
+    function updateStaffLeaveCount() {
+      const items = getStaffLeaveItemsData();
+      const totalDays = items.reduce((sum, item) => sum + (parseFloat(item.days) || 0), 0);
+      const formattedDays = Number(totalDays.toFixed(2));
+      const staffLabel = items.length === 1 ? '1 Staff' : `${items.length} Staff`;
+      const dayLabel = formattedDays === 1 ? '1 Day' : `${formattedDays} Days`;
+      setSafeText('staffLeaveCountDisplay', `${staffLabel} (${dayLabel})`);
+    }
+
+    function getStaffLeaveItemsData() {
+      const items = [];
+      document.querySelectorAll('.staffleave-row').forEach(row => {
+        const sel = row.querySelector('.sl-name-select')?.value || '';
+        const customName = (row.querySelector('.sl-custom-name')?.value || '').trim();
+        const staffName = sel === 'CUSTOM' ? customName : sel;
+        const leaveType = row.querySelector('.sl-type')?.value || 'Full Day Leave';
+        const rawDays = parseFloat(row.querySelector('.sl-days')?.value);
+        const days = !isNaN(rawDays) && rawDays > 0 ? rawDays : (leaveType === 'Half Day Leave' ? 0.5 : 1);
+        const remarks = (row.querySelector('.sl-remarks')?.value || '').trim();
+        if (staffName) {
+          items.push({ staffName, leaveType, days, remarks });
+        }
+      });
+      return items;
+    }
+
+    function setStaffLeaveItemsData(items) {
+      const container = document.getElementById('staffLeaveRowsContainer');
+      if (!container) return;
+      container.innerHTML = '';
+      if (items && Array.isArray(items) && items.length > 0) {
+        items.forEach(item => {
+          addStaffLeaveRow(item.staffName || '', item.leaveType || 'Full Day Leave', item.remarks || '', item.days ?? '');
+        });
+      } else {
+        addStaffLeaveRow();
+      }
+      updateStaffLeaveCount();
+    }
 
     const OWNER_TAKEN_NAMES = [
       "Digu",
@@ -1164,6 +1136,7 @@
       "N/A"
     ];
 
+    // Add a dynamic cash taken row
     function addCashTakenRow(owner = "Digu", customName = "", purpose = "Deposit to Bank", remarks = "", amount = "") {
       const container = document.getElementById('cashTakenRowsContainer');
       const rowId = 'ctaken_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4);
@@ -1312,6 +1285,7 @@
       updateCashTakenTotal();
     }
 
+    // Add a dynamic cash credit row
     function addCreditRow(type = "Regular Customer", name = "", amount = "") {
       const container = document.getElementById('creditRowsContainer');
       const rowId = 'cred_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4);
@@ -1443,6 +1417,7 @@
       updateCreditTotal();
     }
 
+    // Add a dynamic cash collection row
     function addCollectionRow(type = "Regular Customer", name = "", amount = "") {
       const container = document.getElementById('collectionRowsContainer');
       const rowId = 'coll_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4);
@@ -1574,6 +1549,7 @@
       "Soda+Cold Drinks"
     ];
 
+    // Add a dynamic daily expense row
     function addExpenseRow(category = "", amount = "", staffName = "") {
       const container = document.getElementById('expenseRowsContainer');
       const rowId = 'exp_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4);
@@ -1671,6 +1647,7 @@
       updateExpensesTotal();
     }
 
+    // INR currency formatting helper
     const formatINR = (val) => {
       const num = parseFloat(val) || 0;
       return new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(num);
@@ -1686,6 +1663,7 @@
       if (el) el.innerText = value;
     };
 
+    // Calculate total coin & currency note denominations
     function calculateDenominations() {
       const c1 = getVal('coin1') * 1;
       const c2 = getVal('coin2') * 2;
@@ -1745,6 +1723,7 @@
       });
     });
 
+    // Main real-time revenue, cash, and drawer reconciliation calculation
     function calculate() {
       if (isCalculating) return;
       isCalculating = true;
@@ -1780,7 +1759,7 @@
       const physicalStock = totalDenom - cashTaken;
 
       const closingInput = document.getElementById('closingBalance');
-      if (closingInput) {
+      if (closingInput && totalDenom > 0) {
         closingInput.value = physicalStock >= 0 ? physicalStock : 0;
       }
       const closing = parseFloat(closingInput?.value) || 0;
@@ -1800,6 +1779,7 @@
       setSafeText('cardDrawerBalance', formatINR(expectedDrawer));
       setSafeText('physicalStockDisplay', formatINR(physicalStock));
 
+      // Update Live Calculation Breakdown Box
       setSafeText('summaryGross', formatINR(grossSales));
       setSafeText('summaryDiscount', `-${formatINR(discount)}`);
       setSafeText('summaryActualSales', formatINR(actualSales));
@@ -1843,6 +1823,7 @@
       }
     }
 
+    // Open Pre-Save Verification Preview Modal
     function previewBeforeSave() {
       const date = document.getElementById('trackerDate').value;
       if (!date) return showToast('Please select a valid date.', 'error');
@@ -1873,6 +1854,7 @@
       const creditItems = getCreditItemsData();
       const collectionItems = getCollectionItemsData();
       const cashTakenItems = getCashTakenItemsData();
+      const staffLeaveItems = getStaffLeaveItemsData();
 
       const totalDenom = calculateDenominations();
       const physicalStock = totalDenom - cashTaken;
@@ -1917,18 +1899,28 @@
             <div class="flex justify-between"><span>Daily Expenses Paid:</span> <span class="font-semibold text-rose-600">+${formatINR(expenses)}</span></div>
             <div class="flex justify-between"><span>Opening Cash Balance:</span> <span class="font-semibold text-slate-700">-${formatINR(opening)}</span></div>
             <div class="flex justify-between text-cyan-800 font-extrabold bg-cyan-50 p-1 rounded border border-cyan-200 col-span-2 my-1">
-              <span>(=) Net Cash Collection (Denom + Exp - Open):</span> 
+              <span>(=) Net Cash Collection (Denom + Exp - Open):</span>
               <span>${formatINR(netCashCollectionPreview)}</span>
             </div>
             <div class="flex justify-between"><span>Cash Taken by Owner:</span> <span class="font-semibold text-indigo-700">-${formatINR(cashTaken)}</span></div>
             <div class="flex justify-between"><span>Physical Stock (Denom - Taken):</span> <span class="font-bold text-purple-700">${formatINR(physicalStock)}</span></div>
             <div class="col-span-2 space-y-1 my-1">${cashTakenBreakdownHTML}</div>
             <div class="flex justify-between font-bold col-span-2 border-t border-slate-200 pt-1 text-sm">
-              <span>Surplus / Deficit:</span> 
+              <span>Surplus / Deficit:</span>
               <span class="${diff < 0 ? 'text-rose-600' : (diff > 0 ? 'text-emerald-600' : 'text-slate-800')}">${formatINR(diff)}</span>
             </div>
           </div>
         </div>
+        ${staffLeaveItems.length > 0 ? `
+        <div class="bg-teal-50 p-3 rounded-xl border border-teal-200 space-y-1.5 sm:col-span-2">
+          <p class="text-teal-800 font-bold border-b border-teal-200 pb-1 mb-1">Staff Leave Details (${staffLeaveItems.length})</p>
+          <div class="flex flex-wrap gap-1.5">
+            ${staffLeaveItems.map(sl => {
+              const dVal = sl.days !== undefined && sl.days !== null ? sl.days : (sl.leaveType === 'Half Day Leave' ? 0.5 : 1);
+              return `<span class="bg-white text-teal-800 border border-teal-300 px-2 py-0.5 rounded-md text-[11px] font-semibold inline-flex items-center gap-1.5"><span><strong>${sl.staffName}</strong> — ${sl.leaveType}${sl.remarks ? ` (${sl.remarks})` : ''}</span><span class="blink-leave-days bg-teal-600 text-white px-1.5 py-0.2 rounded text-[10px] font-extrabold">${dVal} ${Number(dVal) === 1 ? 'Day' : 'Days'}</span></span>`;
+            }).join('')}
+          </div>
+        </div>` : ''}
       `;
 
       const modalFooter = document.getElementById('modalFooter');
@@ -1953,6 +1945,7 @@
       renderTable(records);
     }
 
+    // Render saved records log and compute pending non-staff credit ledger
     function renderTable(records) {
       const tbody = document.getElementById('logTableBody');
       if (!tbody) return;
@@ -2018,7 +2011,7 @@
       }
 
       if (!records || records.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="29" class="p-4 text-center text-slate-400">No saved sales entries found.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="30" class="p-4 text-center text-slate-400">No saved sales entries found.</td></tr>`;
         return;
       }
 
@@ -2028,7 +2021,7 @@
         tr.className = "hover:bg-slate-50 transition";
 
         const formulaNet = r.formulaNetCash !== undefined ? r.formulaNetCash : ((r.collection + r.expenses) - r.opening);
-        const highNotes = r.highNotesSum !== undefined ? r.highNotesSum : (((r.notes?.n100 || 0)*100) + ((r.notes?.n200 || 0)*200) + ((r.notes?.n500 || 0)*500));
+        const highNotes = r.highNotesSum !== undefined ? r.highNotesSum : (((r.notes?.n100 || 0) * 100) + ((r.notes?.n200 || 0) * 200) + ((r.notes?.n500 || 0) * 500));
         const upiSwipeVal = r.upiSwipe || 0;
         const totalDenomVal = r.totalDenom !== undefined ? r.totalDenom : 0;
         const physicalStockVal = r.physicalStock !== undefined ? r.physicalStock : (totalDenomVal - r.cashTaken);
@@ -2036,6 +2029,15 @@
         const cPrice = parseFloat(r.chickenPrice) || 0;
         const chickenCellHTML = (cWeight > 0 || cPrice > 0)
           ? `<span class="font-bold text-orange-800">${cWeight} kg</span> <span class="text-slate-400">/</span> <span class="font-bold text-orange-700">${formatINR(cPrice)}</span>`
+          : `<span class="text-slate-400">-</span>`;
+
+        const slItems = Array.isArray(r.staffLeaveItems) ? r.staffLeaveItems : [];
+        const leaveCellHTML = slItems.length > 0
+          ? `<div class="space-y-1">${slItems.map(sl => {
+              const dVal = sl.days !== undefined && sl.days !== null ? sl.days : (sl.leaveType === 'Half Day Leave' ? 0.5 : 1);
+              const dayBadgeText = `${dVal} ${Number(dVal) === 1 ? 'Day' : 'Days'}`;
+              return `<div class="inline-flex items-center gap-1 bg-teal-100 text-teal-900 border border-teal-300 px-1.5 py-0.5 rounded text-[10px] font-bold"><span>${sl.staffName} (${sl.leaveType}${sl.remarks ? ` - ${sl.remarks}` : ''})</span><span class="blink-leave-days bg-teal-700 text-white px-1.5 py-0.2 rounded font-extrabold tracking-wide">${dayBadgeText}</span></div>`;
+            }).join('<br>')}</div>`
           : `<span class="text-slate-400">-</span>`;
 
         const rowPendingNonStaff = [];
@@ -2083,6 +2085,7 @@
           <td class="p-3 font-bold text-amber-700">${formatINR(highNotes)}</td>
           <td class="p-3 text-rose-600">-${formatINR(r.expenses)}</td>
           <td class="p-3 bg-orange-50/60 border-x border-orange-100 whitespace-nowrap">${chickenCellHTML}</td>
+          <td class="p-3 bg-teal-50/60 border-x border-teal-100">${leaveCellHTML}</td>
           <td class="p-3 text-indigo-700 font-bold">-${formatINR(r.cashTaken)}${ctDetailsBadge}</td>
           <td class="p-3 font-bold text-purple-700">${formatINR(physicalStockVal)}</td>
           <td class="p-3">${formatINR(r.opening)}</td>
@@ -2155,11 +2158,21 @@
             <div class="flex justify-between"><span>Physical Stock:</span> <span class="font-bold text-purple-700">${formatINR(physicalStockVal)}</span></div>
             ${ctDetailRows ? `<div class="col-span-2 space-y-1 my-1">${ctDetailRows}</div>` : ''}
             <div class="flex justify-between font-bold col-span-2 border-t border-slate-200 pt-1 text-sm">
-              <span>Surplus / Deficit:</span> 
+              <span>Surplus / Deficit:</span>
               <span class="${r.diff < 0 ? 'text-rose-600' : (r.diff > 0 ? 'text-emerald-600' : 'text-slate-800')}">${formatINR(r.diff)}</span>
             </div>
           </div>
         </div>
+        ${(Array.isArray(r.staffLeaveItems) && r.staffLeaveItems.length > 0) ? `
+        <div class="bg-teal-50 p-3 rounded-xl border border-teal-200 space-y-1.5 sm:col-span-2">
+          <p class="text-teal-800 font-bold border-b border-teal-200 pb-1 mb-1">Staff Leave Details</p>
+          <div class="flex flex-wrap gap-1.5">
+            ${r.staffLeaveItems.map(sl => {
+              const dVal = sl.days !== undefined && sl.days !== null ? sl.days : (sl.leaveType === 'Half Day Leave' ? 0.5 : 1);
+              return `<span class="bg-white text-teal-800 border border-teal-300 px-2 py-0.5 rounded-md text-[11px] font-semibold inline-flex items-center gap-1.5"><span><strong>${sl.staffName}</strong> — ${sl.leaveType}${sl.remarks ? ` (${sl.remarks})` : ''}</span><span class="blink-leave-days bg-teal-600 text-white px-1.5 py-0.2 rounded text-[10px] font-extrabold">${dVal} ${Number(dVal) === 1 ? 'Day' : 'Days'}</span></span>`;
+            }).join('')}
+          </div>
+        </div>` : ''}
       `;
 
       const modalFooter = document.getElementById('modalFooter');
@@ -2191,7 +2204,7 @@
       document.getElementById('upi2').value = r.upi2 || '';
       document.getElementById('upi3').value = r.upi3 || '';
       document.getElementById('upiSwipe').value = r.upiSwipe || '';
-      
+
       const creditList = (Array.isArray(r.creditItems) && r.creditItems.length > 0)
         ? r.creditItems
         : ((parseFloat(r.credit) || 0) > 0 ? [{ type: 'Regular Customer', name: '', amount: r.credit }] : []);
@@ -2209,6 +2222,7 @@
 
       document.getElementById('chickenWeight').value = r.chickenWeight || '';
       document.getElementById('chickenPrice').value = r.chickenPrice || '';
+      setStaffLeaveItemsData(Array.isArray(r.staffLeaveItems) ? r.staffLeaveItems : []);
       document.getElementById('openingBalance').value = r.opening || '';
 
       document.querySelectorAll('.denom-input').forEach(i => i.value = '');
@@ -2249,18 +2263,13 @@
     }
 
     function deleteRecord(id) {
-      showConfirm('Are you sure you want to delete this saved record from local & cloud storage?', async () => {
+      showConfirm('Are you sure you want to delete this saved record?', () => {
         let records = getRecords(true);
         records = records.filter(r => r.id !== id);
-        persistLocalCache(records);
+        localStorage.setItem('pos_sales_records', JSON.stringify(records));
+        cachedRecords = records;
         loadHistory();
-
-        const cloudRes = await deleteRecordFromCloud(id);
-        if (cloudRes.ok) {
-          showToast('Record deleted from cloud & local storage.', 'success');
-        } else {
-          showToast('Deleted locally; cloud delete will retry when online.', 'info');
-        }
+        showToast('Record deleted.', 'success');
       });
     }
 
@@ -2277,6 +2286,7 @@
       setCreditItemsData([]);
       setCollectionItemsData([]);
       setCashTakenItemsData([]);
+      setStaffLeaveItemsData([]);
 
       document.getElementById('trackerDate').valueAsDate = new Date();
       autoPopulateOpeningBalance();
@@ -2297,7 +2307,8 @@
       });
     }
 
-    async function saveRecord() {
+    // Save or update daily record in localStorage + auto-backup
+    function saveRecord() {
       const date = document.getElementById('trackerDate').value;
       if (!date) return showToast('Please select a valid date.', 'error');
 
@@ -2323,6 +2334,7 @@
       const expenses = parseFloat(document.getElementById('dailyExpenses').value) || 0;
       const chickenWeight = parseFloat(document.getElementById('chickenWeight').value) || 0;
       const chickenPrice = parseFloat(document.getElementById('chickenPrice').value) || 0;
+      const staffLeaveItems = getStaffLeaveItemsData();
       const cashTakenItems = getCashTakenItemsData();
       const cashTaken = parseFloat(document.getElementById('cashTaken').value) || 0;
       const opening = parseFloat(document.getElementById('openingBalance').value) || 0;
@@ -2358,17 +2370,18 @@
       const totalDenom = (coins.c1 * 1) + (coins.c2 * 2) + (coins.c5 * 5) + (coins.c10 * 10) + (coins.c20 * 20) +
                          (notes.n5 * 5) + (notes.n10 * 10) + (notes.n20 * 20) + (notes.n50 * 50) +
                          (notes.n100 * 100) + (notes.n200 * 200) + (notes.n500 * 500);
-      const physicalStock = totalDenom - cashTaken;
-      const netCashCollectionFormula = totalDenom + expenses - opening;
+      const effectiveDenom = totalDenom > 0 ? totalDenom : closing;
+      const physicalStock = effectiveDenom - cashTaken;
+      const netCashCollectionFormula = effectiveDenom + expenses - opening;
 
-      const records = [...getRecords(true)];
+      const records = getRecords(true);
       const editId = document.getElementById('editingRecordId').value;
 
       const recordData = {
         id: editId ? editId : 'rec_' + Date.now(),
         date, liquor, food, foodCart, whiskeySeat, beerSeat, cabin, beverage, discount,
         gross, actual, upi1, upi2, upi3, upiSwipe, upiTotal, credit, collection,
-        creditItems, collectionItems, expenses, chickenWeight, chickenPrice, cashTaken, cashTakenItems, opening, closing,
+        creditItems, collectionItems, expenses, chickenWeight, chickenPrice, staffLeaveItems, cashTaken, cashTakenItems, opening, closing,
         netCashIn, formulaNetCash: netCashCollectionFormula, expectedDrawer, diff,
         coins, notes, highNotesSum, totalDenom, physicalStock, expenseItems
       };
@@ -2376,22 +2389,21 @@
       if (editId) {
         const idx = records.findIndex(r => r.id === editId);
         if (idx !== -1) records[idx] = recordData;
-        else records.unshift(recordData);
       } else {
         records.unshift(recordData);
       }
 
-      persistLocalCache(records);
+      localStorage.setItem('pos_sales_records', JSON.stringify(records));
+      localStorage.setItem('pos_sales_records_autobackup', JSON.stringify({
+        timestamp: new Date().toISOString(),
+        records: records
+      }));
+      cachedRecords = records;
+
       resetForm();
       loadHistory();
       closeModal();
-
-      const cloudRes = await upsertRecordToCloud(recordData);
-      if (cloudRes.ok) {
-        showToast(editId ? 'Entry updated & synced to cloud!' : 'Daily entry saved & synced to cloud!', 'success');
-      } else {
-        showToast(editId ? 'Entry updated locally (cloud sync pending).' : 'Saved locally (cloud sync pending).', 'info');
-      }
+      showToast(editId ? 'Entry updated successfully!' : 'Daily entry saved to log!', 'success');
     }
 
     function printReport() {
@@ -2420,8 +2432,7 @@
       }
       const backupData = {
         app: "Daily Sales Tracker Portal",
-        version: "2.6-supabase",
-        projectId: SUPABASE_PROJECT_ID,
+        version: "2.5",
         backupDate: new Date().toISOString(),
         records: records
       };
@@ -2450,7 +2461,7 @@
             return;
           }
 
-          showConfirm(`Restore ${importedRecords.length} records? This will merge/update local and cloud sales logs.`, async () => {
+          showConfirm(`Restore ${importedRecords.length} records? This will merge or update your current local sales logs.`, () => {
             const currentRecords = getRecords(true);
             const map = new Map();
             currentRecords.forEach(r => map.set(r.date, r));
@@ -2459,12 +2470,12 @@
             });
 
             const merged = Array.from(map.values()).sort((a, b) => new Date(b.date) - new Date(a.date));
-            persistLocalCache(merged);
+            localStorage.setItem('pos_sales_records', JSON.stringify(merged));
+            cachedRecords = merged;
             loadHistory();
-            await upsertManyRecordsToCloud(merged);
-            showToast(`Restored & synced ${importedRecords.length} records!`, 'success');
+            showToast(`Successfully restored ${importedRecords.length} records!`, 'success');
           });
-        } catch(err) {
+        } catch (err) {
           showToast('Failed to parse backup JSON file.', 'error');
         }
         event.target.value = '';
@@ -2472,6 +2483,7 @@
       reader.readAsText(file);
     }
 
+    // Export CSV reports for daily, monthly, annual, credit, expenses, and staff leave
     function exportToCSV(type = 'daily') {
       const records = getRecords();
       if (!records || records.length === 0) {
@@ -2513,7 +2525,7 @@
           "Cash Collection", "Formula Net Cash", "Expenses", "Cash Taken",
           "Opening Cash", "Closing Cash", "Physical Stock", "High Notes Sum",
           "Expected Drawer", "Surplus/Deficit",
-          "Cash Credit Details", "Cash Collection Details", "Daily Expenses Details", "Cash Taken Details"
+          "Cash Credit Details", "Cash Collection Details", "Daily Expenses Details", "Cash Taken Details", "Staff Leave Details"
         ];
         csvContent += headers.join(",") + "\n";
 
@@ -2540,6 +2552,13 @@
             ? r.cashTakenItems.map(ct => `${ct.displayName || ct.owner || 'Owner'} - ${ct.purpose || 'Deposit to Bank'}${ct.remarks ? ` (${ct.remarks})` : ''}: ₹${ct.amount || 0}`).join("; ")
             : ((r.cashTaken || 0) > 0 ? `Unspecified: ₹${r.cashTaken}` : "");
 
+          const staffLeaveSummary = (Array.isArray(r.staffLeaveItems) && r.staffLeaveItems.length > 0)
+            ? r.staffLeaveItems.map(sl => {
+                const dVal = sl.days !== undefined && sl.days !== null ? sl.days : (sl.leaveType === 'Half Day Leave' ? 0.5 : 1);
+                return `${sl.staffName} (${sl.leaveType}, ${dVal} ${Number(dVal) === 1 ? 'Day' : 'Days'}${sl.remarks ? ` - ${sl.remarks}` : ''})`;
+              }).join("; ")
+            : "";
+
           const row = [
             csvEscape(r.date), r.liquor, r.food, r.foodCart, r.whiskeySeat,
             r.beerSeat, r.cabin, r.beverage, r.discount,
@@ -2548,7 +2567,7 @@
             r.collection, formulaNet, r.expenses, r.cashTaken,
             r.opening, r.closing, physicalStockVal, highNotes,
             r.expectedDrawer, r.diff,
-            csvEscape(creditSummary), csvEscape(collectionSummary), csvEscape(expenseSummary), csvEscape(cashTakenSummary)
+            csvEscape(creditSummary), csvEscape(collectionSummary), csvEscape(expenseSummary), csvEscape(cashTakenSummary), csvEscape(staffLeaveSummary)
           ];
           csvContent += row.join(",") + "\n";
 
@@ -2641,7 +2660,7 @@
             csvContent += dRow.join(",") + "\n";
           });
         }
-      } 
+      }
       else if (type === 'monthly') {
         const monthlySummary = {};
         const monthlyCreditMap = {};
@@ -3331,6 +3350,87 @@
           csvContent += `"No daily Buy Chicken entries recorded."\n`;
         }
       }
+      else if (type === 'leave') {
+        const dailyLeaveRows = [];
+        const monthlyLeaveMap = {};
+        const overallLeaveMap = {};
+
+        const sortedRecords = [...records].sort((a, b) => parseSortDate(b.date) - parseSortDate(a.date));
+
+        sortedRecords.forEach(r => {
+          const dateStr = r.date || 'Unknown';
+          const monthKey = getMonthKey(r.date);
+          if (Array.isArray(r.staffLeaveItems) && r.staffLeaveItems.length > 0) {
+            r.staffLeaveItems.forEach(sl => {
+              const sName = (sl.staffName || 'Unnamed').trim();
+              const lType = sl.leaveType || 'Full Day Leave';
+              const rem = sl.remarks || '-';
+              const dayUnits = (sl.days !== undefined && sl.days !== null && !isNaN(parseFloat(sl.days)))
+                ? parseFloat(sl.days)
+                : (lType === 'Half Day Leave' ? 0.5 : 1);
+
+              dailyLeaveRows.push([
+                csvEscape(dateStr),
+                csvEscape(monthKey),
+                csvEscape(sName),
+                csvEscape(lType),
+                dayUnits,
+                csvEscape(rem)
+              ]);
+
+              const mKey = `${monthKey}||${sName}`;
+              if (!monthlyLeaveMap[mKey]) {
+                monthlyLeaveMap[mKey] = { month: monthKey, staffName: sName, fullDays: 0, halfDays: 0, totalDays: 0, dates: [] };
+              }
+              if (lType === 'Half Day Leave') monthlyLeaveMap[mKey].halfDays += 1;
+              else monthlyLeaveMap[mKey].fullDays += 1;
+              monthlyLeaveMap[mKey].totalDays += dayUnits;
+              monthlyLeaveMap[mKey].dates.push(`${dateStr} (${lType})`);
+
+              if (!overallLeaveMap[sName]) {
+                overallLeaveMap[sName] = { staffName: sName, fullDays: 0, halfDays: 0, totalDays: 0 };
+              }
+              if (lType === 'Half Day Leave') overallLeaveMap[sName].halfDays += 1;
+              else overallLeaveMap[sName].fullDays += 1;
+              overallLeaveMap[sName].totalDays += dayUnits;
+            });
+          }
+        });
+
+        csvContent += `"SECTION 1: DAILY STAFF LEAVE LOG"\n`;
+        csvContent += ["Date", "Month (YYYY-MM)", "Staff Name", "Leave Type", "Leave Days", "Remarks"].join(",") + "\n";
+        if (dailyLeaveRows.length > 0) {
+          dailyLeaveRows.forEach(row => { csvContent += row.join(",") + "\n"; });
+        } else {
+          csvContent += `"No staff leave entries recorded."\n`;
+        }
+
+        csvContent += "\n\n";
+        csvContent += `"SECTION 2: MONTHLY STAFF-WISE LEAVE SUMMARY"\n`;
+        csvContent += ["Month (YYYY-MM)", "Staff Name", "Full / Other Leaves", "Half Day Leaves", "Total Leave Days", "Leave Dates & Types"].join(",") + "\n";
+        const mKeys = Object.keys(monthlyLeaveMap).sort();
+        if (mKeys.length > 0) {
+          mKeys.forEach(k => {
+            const item = monthlyLeaveMap[k];
+            csvContent += [csvEscape(item.month), csvEscape(item.staffName), item.fullDays, item.halfDays, item.totalDays, csvEscape(item.dates.join("; "))].join(",") + "\n";
+          });
+        } else {
+          csvContent += `"No monthly staff leave summary available."\n`;
+        }
+
+        csvContent += "\n\n";
+        csvContent += `"SECTION 3: OVERALL CUMULATIVE STAFF LEAVE SUMMARY"\n`;
+        csvContent += ["Staff Name", "Full / Other Leaves", "Half Day Leaves", "Total Cumulative Leave Days"].join(",") + "\n";
+        const oKeys = Object.keys(overallLeaveMap).sort();
+        if (oKeys.length > 0) {
+          oKeys.forEach(k => {
+            const item = overallLeaveMap[k];
+            csvContent += [csvEscape(item.staffName), item.fullDays, item.halfDays, item.totalDays].join(",") + "\n";
+          });
+        } else {
+          csvContent += `"No cumulative staff leave data available."\n`;
+        }
+      }
 
       const blob = new Blob(["\uFEFF" + csvContent], { type: 'text/csv;charset=utf-8;' });
       const url = URL.createObjectURL(blob);
@@ -3372,7 +3472,7 @@
       };
 
       const reader = new FileReader();
-      reader.onload = async function(e) {
+      reader.onload = function(e) {
         const text = e.target.result.replace(/^\uFEFF/, '');
         const lines = text.split(/\r?\n/);
         if (lines.length < 2) {
@@ -3380,8 +3480,7 @@
           return;
         }
 
-        const records = [...getRecords(true)];
-        const touchedRecords = [];
+        const records = getRecords();
         let importedCount = 0;
 
         for (let i = 1; i < lines.length; i++) {
@@ -3474,10 +3573,10 @@
 
             const existingIndex = records.findIndex(r => r.date === date);
             const newRec = {
-              id: existingIndex !== -1 ? records[existingIndex].id : ('imp_' + Date.now() + '_' + i),
+              id: 'imp_' + Date.now() + '_' + i,
               date, liquor, food, foodCart, whiskeySeat, beerSeat, cabin, beverage, discount,
               gross, actual, upi1, upi2, upi3, upiSwipe, upiTotal, credit, collection,
-              creditItems, collectionItems, expenses, cashTaken, cashTakenItems, opening, closing,
+              creditItems, collectionItems, expenses, cashTaken, cashTakenItems, staffLeaveItems: [], opening, closing,
               netCashIn: actual - upiTotal - credit + collection,
               formulaNetCash: (collection + expenses) - opening,
               expectedDrawer, diff, coins: {}, notes: {}, highNotesSum: 0,
@@ -3489,17 +3588,14 @@
             } else {
               records.push(newRec);
             }
-            touchedRecords.push(newRec);
             importedCount++;
           }
         }
 
-        persistLocalCache(records);
+        localStorage.setItem('pos_sales_records', JSON.stringify(records));
+        cachedRecords = records;
         loadHistory();
-        if (touchedRecords.length > 0) {
-          await upsertManyRecordsToCloud(touchedRecords);
-        }
-        showToast(`Imported & synced ${importedCount} records from Excel/CSV!`, 'success');
+        showToast(`Successfully imported ${importedCount} records from Excel/CSV!`, 'success');
         event.target.value = '';
       };
       reader.readAsText(file);
@@ -3515,7 +3611,7 @@
         "Opening Cash", "Closing Cash", "Physical Stock", "High Notes Sum",
         "Expected Drawer", "Surplus/Deficit"
       ];
-      
+
       const sampleRow = [
         `"${new Date().toISOString().slice(0, 10)}"`, 5000, 2000, 500, 200,
         150, 300, 400, 100,
@@ -3538,18 +3634,17 @@
       showToast('CSV Template downloaded.', 'info');
     }
 
-    window.onload = async function() {
+    // Initialize portal on load
+    window.onload = function() {
       setExpenseItemsData([]);
       setCreditItemsData([]);
       setCollectionItemsData([]);
       setCashTakenItemsData([]);
+      setStaffLeaveItemsData([]);
       autoPopulateOpeningBalance();
       calculateDenominations();
       calculate();
       loadHistory();
-
-      await syncWithCloud(false);
-      subscribeToRealtimeChanges();
     };
   </script>
 </body>
