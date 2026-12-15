@@ -1249,7 +1249,7 @@ alter publication supabase_realtime add table public.pos_portal_state;</pre>
           <span class="text-[10px] text-violet-700/80">From prior month post-pay</span>
         </div>
         <div class="bg-amber-50/80 p-3 rounded-2xl border border-amber-200">
-          <p class="text-[11px] font-bold text-amber-800 uppercase">Month Staff Credit/Adv</p>
+          <p class="text-[11px] font-bold text-amber-800 uppercase">Month Credit + Adv</p>
           <p id="staffTotalAdvanceCard" class="text-lg font-black text-amber-700 mt-0.5">₹0</p>
           <span class="text-[10px] text-amber-700/80">Auto-summed for selected month</span>
         </div>
@@ -1273,7 +1273,7 @@ alter publication supabase_realtime add table public.pos_portal_state;</pre>
               <th class="py-2.5 px-3.5">Staff Member</th>
               <th class="py-2.5 px-3.5">Base Salary (₹)</th>
               <th class="py-2.5 px-3.5 text-right text-violet-900">Carried-In (₹)</th>
-              <th class="py-2.5 px-3.5 text-right text-amber-800">Month Credit/Adv (₹)</th>
+              <th class="py-2.5 px-3.5 text-right text-amber-800">Month Credit + Adv (₹)</th>
               <th class="py-2.5 px-3.5 text-right text-indigo-800">Salary + Credit (₹)</th>
               <th class="py-2.5 px-3.5">Settlement Status &amp; Carry-Fwd</th>
               <th class="py-2.5 px-3.5 text-center">Month Leave</th>
@@ -3085,6 +3085,16 @@ alter publication supabase_realtime add table public.pos_portal_state;</pre>
           });
         }
 
+        if (Array.isArray(rec.creditItems)) {
+          rec.creditItems.forEach(c => {
+            if (c.type === 'Staff Member') {
+              const sName = normalizeStaffName(c.name || 'Unnamed Staff') || 'Unnamed Staff';
+              staffSet.add(sName);
+              advanceByStaff[sName] = (advanceByStaff[sName] || 0) + (parseFloat(c.amount) || 0);
+            }
+          });
+        }
+
         if (Array.isArray(rec.staffLeaveItems)) {
           rec.staffLeaveItems.forEach(sl => {
             const sName = normalizeStaffName(sl.staffName || '');
@@ -3108,6 +3118,7 @@ alter publication supabase_realtime add table public.pos_portal_state;</pre>
           date: formDate,
           expenseItems: getExpenseItemsData(),
           onlineExpenseItems: getOnlineExpenseItemsData(),
+          creditItems: getCreditItemsData(),
           staffLeaveItems: getStaffLeaveItemsData()
         });
       }
